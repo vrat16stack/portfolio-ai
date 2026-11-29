@@ -1,5 +1,5 @@
 {
-  "exported_on": "2026-11-22",
+  "exported_on": "2026-11-29",
   "sheets": {
     "Holdings": [
       {
@@ -11,11 +11,11 @@
         "Buying Date": "25-06-2023",
         "Qty": 40,
         "Investment amt": 48424,
-        "Current Share Price": 1377.5,
-        "Profit per share": 166.9,
-        "Total Profit": 6676,
-        "Growth": 13.78655212,
-        "Investment Days": 1246,
+        "Current Share Price": 1382.6,
+        "Profit per share": 172.0,
+        "Total Profit": 6880,
+        "Growth": 14.20783083,
+        "Investment Days": 1253,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "",
@@ -32,11 +32,11 @@
         "Buying Date": "19-04-2024",
         "Qty": 500,
         "Investment amt": 372075,
-        "Current Share Price": 1165.1,
-        "Profit per share": 420.95,
-        "Total Profit": 210475,
-        "Growth": 56.56789626,
-        "Investment Days": 947,
+        "Current Share Price": 1123.9,
+        "Profit per share": 379.75,
+        "Total Profit": 189875,
+        "Growth": 51.03137808,
+        "Investment Days": 954,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "YES",
@@ -53,11 +53,11 @@
         "Buying Date": "09-02-2024",
         "Qty": 10,
         "Investment amt": 1398,
-        "Current Share Price": 178,
-        "Profit per share": 38.2,
-        "Total Profit": 382,
-        "Growth": 27.32474964,
-        "Investment Days": 1017,
+        "Current Share Price": 163.94,
+        "Profit per share": 24.14,
+        "Total Profit": 241.4,
+        "Growth": 17.26752504,
+        "Investment Days": 1024,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "YES",
@@ -74,11 +74,11 @@
         "Buying Date": "13-11-2024",
         "Qty": 90,
         "Investment amt": 12519,
-        "Current Share Price": 178,
-        "Profit per share": 38.9,
-        "Total Profit": 3501,
-        "Growth": 27.96549245,
-        "Investment Days": 739,
+        "Current Share Price": 163.94,
+        "Profit per share": 24.84,
+        "Total Profit": 2235.6,
+        "Growth": 17.85765636,
+        "Investment Days": 746,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "",
@@ -95,11 +95,11 @@
         "Buying Date": "09-02-2024",
         "Qty": 10,
         "Investment amt": 3891.5,
-        "Current Share Price": 339.7,
-        "Profit per share": -49.45,
-        "Total Profit": -494.5,
-        "Growth": -12.70718232,
-        "Investment Days": 1017,
+        "Current Share Price": 320.05,
+        "Profit per share": -69.1,
+        "Total Profit": -691,
+        "Growth": -17.75664911,
+        "Investment Days": 1024,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "",
@@ -116,11 +116,11 @@
         "Buying Date": "25-08-2023",
         "Qty": 50,
         "Investment amt": 248931,
-        "Current Share Price": 4166.4,
-        "Profit per share": -812.22,
-        "Total Profit": -40611,
-        "Growth": -16.31415935,
-        "Investment Days": 1185,
+        "Current Share Price": 4320,
+        "Profit per share": -658.62,
+        "Total Profit": -32931,
+        "Growth": -13.22896706,
+        "Investment Days": 1192,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "YES",
@@ -137,11 +137,11 @@
         "Buying Date": "04-06-2024",
         "Qty": 10,
         "Investment amt": 1216366.6,
-        "Current Share Price": 130885,
-        "Profit per share": 9248.34,
-        "Total Profit": 92483.4,
-        "Growth": 7.603250533,
-        "Investment Days": 901,
+        "Current Share Price": 128000,
+        "Profit per share": 6363.34,
+        "Total Profit": 63633.4,
+        "Growth": 5.231432695,
+        "Investment Days": 908,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "",
@@ -166,8 +166,8 @@
         "Total Profit": -116800,
         "Return %": -28.02639472,
         "Investment Days": 654,
-        "Current Share Price": 299.1,
-        "Current return": -0.2833805634,
+        "Current Share Price": 304.7,
+        "Current return": 1.583597266,
         "Time (in months)": 8
       },
       {
@@ -185,9 +185,9 @@
         "Total Profit": -21288,
         "Return %": -40.10323456,
         "Investment Days": 1074,
-        "Current Share Price": 266.35,
-        "Current return": -16.22896682,
-        "Time (in months)": 7
+        "Current Share Price": 258,
+        "Current return": -18.85516591,
+        "Time (in months)": 8
       },
       {
         "Sr no": 3,
@@ -204,8 +204,8 @@
         "Total Profit": -21758,
         "Return %": -49.24852875,
         "Investment Days": 797,
-        "Current Share Price": 83.24,
-        "Current return": -25.75149407,
+        "Current Share Price": 87.05,
+        "Current return": -22.35304612,
         "Time (in months)": 7
       },
       {
@@ -223,8 +223,8 @@
         "Total Profit": 16631,
         "Return %": 72.40943922,
         "Investment Days": 1065,
-        "Current Share Price": 4209.1,
-        "Current return": 6.293088209,
+        "Current Share Price": 4108.5,
+        "Current return": 3.752620016,
         "Time (in months)": 7
       }
     ],
@@ -15383,6 +15383,286 @@
         "Date": "2026-11-20",
         "Ticker": "MRF",
         "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "LTM",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "LTM",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "LTM",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "LTM",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "LTM",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "LTM",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "LTM",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "RELIANCE",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "SBIN",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "TATASTEEL",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "TATAPOWER",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "LTM",
+        "Verdict": "NEUTRAL"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "MRF",
+        "Verdict": "NEUTRAL"
       }
     ],
     "RecommendationsLog": [
@@ -20326,6 +20606,209 @@
         "Ticker": "ADANIGREEN",
         "Recommended Price": 1435,
         "Target Price": 1684.62,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "ABCAPITAL",
+        "Recommended Price": 415.8,
+        "Target Price": 596.97,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "IDFCFIRSTB",
+        "Recommended Price": 85.4,
+        "Target Price": 124.59,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "ICICIBANK",
+        "Recommended Price": 1585.5,
+        "Target Price": 2349.48,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "LALPATHLAB",
+        "Recommended Price": 2040.5,
+        "Target Price": 2390.7,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "AXISBANK",
+        "Recommended Price": 1388.6,
+        "Target Price": 2137.71,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "NYKAA",
+        "Recommended Price": 357,
+        "Target Price": 431.21,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-23",
+        "Ticker": "FINEORG",
+        "Recommended Price": 5602.5,
+        "Target Price": 6052.11,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "NYKAA",
+        "Recommended Price": 358,
+        "Target Price": 432.63,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "BAJFINANCE",
+        "Recommended Price": 1131.35,
+        "Target Price": 1667.27,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "MPHASIS",
+        "Recommended Price": 2532.9,
+        "Target Price": 2735.53,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "FINEORG",
+        "Recommended Price": 5582.5,
+        "Target Price": 6285.87,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "CHOLAFIN",
+        "Recommended Price": 1868,
+        "Target Price": 2795.14,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "FEDERALBNK",
+        "Recommended Price": 356.2,
+        "Target Price": 510.34,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "BOSCHLTD",
+        "Recommended Price": 49130,
+        "Target Price": 57748.5,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "FINEORG",
+        "Recommended Price": 5582.5,
+        "Target Price": 6285.87,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "BAJFINANCE",
+        "Recommended Price": 1131.35,
+        "Target Price": 1667.27,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-25",
+        "Ticker": "IDFCFIRSTB",
+        "Recommended Price": 87.47,
+        "Target Price": 122.17,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "AXISBANK",
+        "Recommended Price": 1408,
+        "Target Price": 2160.8,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "FINEORG",
+        "Recommended Price": 5557.5,
+        "Target Price": 6540.9,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "FEDERALBNK",
+        "Recommended Price": 356.85,
+        "Target Price": 485.87,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "IDFCFIRSTB",
+        "Recommended Price": 86.71,
+        "Target Price": 131.79,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-26",
+        "Ticker": "ICICIBANK",
+        "Recommended Price": 1611,
+        "Target Price": 2371.42,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "KALYANKJIL",
+        "Recommended Price": 659.5,
+        "Target Price": 898.99,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "IDFCFIRSTB",
+        "Recommended Price": 86.8,
+        "Target Price": 135.55,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "BOSCHLTD",
+        "Recommended Price": 49170,
+        "Target Price": 55163.34,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "ABCAPITAL",
+        "Recommended Price": 410.3,
+        "Target Price": 608.14,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "NYKAA",
+        "Recommended Price": 350.65,
+        "Target Price": 425.14,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "BAJFINANCE",
+        "Recommended Price": 1080,
+        "Target Price": 1585.45,
+        "Status": "OPEN"
+      },
+      {
+        "Date": "2026-11-27",
+        "Ticker": "IDFCFIRSTB",
+        "Recommended Price": 86.8,
+        "Target Price": 135.55,
         "Status": "OPEN"
       }
     ]
