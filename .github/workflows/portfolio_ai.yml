@@ -8,6 +8,9 @@ on:
     - cron: '30 3 * * 1-5'
     # 9:20 AM IST (Mon-Fri) — morning job: execute pending sells + pending buys at open price
     - cron: '50 3 * * 1-5'
+    # 9:50 AM IST (Mon-Fri) — RETRY of the morning sell job (GitHub can delay or drop a scheduled run;
+    #   safe to repeat: no pending sells = nothing happens, and the open price is the day's first candle)
+    - cron: '20 4 * * 1-5'
     # 8:00 AM IST Saturday — weekly summary (+ separate accuracy email with PDF)
     - cron: '30 2 * * 6'
     # 7:00 AM IST Sunday — weekly Google Sheets backup (Flaw 5.3)
@@ -105,6 +108,7 @@ jobs:
             case "$SCHEDULE" in
               '30 3 * * 1-5')  JOB="morning_approvals" ;;   # 9:00 AM IST
               '50 3 * * 1-5')  JOB="morning_sells" ;;       # 9:20 AM IST
+              '20 4 * * 1-5')  JOB="morning_sells" ;;       # 9:50 AM IST retry
               '15 10 * * 1-5') JOB="analysis" ;;            # 3:45 PM IST
               '30 2 * * 6')    JOB="weekly" ;;              # Sat 8:00 AM IST
               '30 1 * * 0')    JOB="backup" ;;              # Sun 7:00 AM IST
