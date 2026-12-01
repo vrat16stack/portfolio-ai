@@ -76,13 +76,13 @@ def _note_issue(message):
     HEALTH['issues'].append(message)
 
 
-def _send_alert(subject, lines):
+def _send_alert(subject, lines, color='#B71C1C'):
     """Immediate alert email. Never raises."""
     try:
         items = ''.join(f"<li style='margin-bottom:6px;'>{_html.escape(str(l))}</li>" for l in lines)
         body = f"""<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
 <body style="font-family:Arial,sans-serif;max-width:640px;margin:auto;background:#f5f5f5;padding:20px;">
-  <div style="background:#B71C1C;color:white;padding:20px;border-radius:12px;margin-bottom:16px;">
+  <div style="background:{color};color:white;padding:20px;border-radius:12px;margin-bottom:16px;">
     <h2 style="margin:0;">{_html.escape(subject)}</h2>
     <p style="margin:6px 0 0;opacity:0.85;font-size:13px;">{datetime.now().strftime('%d %B %Y %H:%M')}</p>
   </div>
@@ -160,27 +160,45 @@ def _check_sell_columns():
 
 def did_market_trade_today():
     """
-    Fetch Nifty 50 last traded date from yfinance.
-    If it matches today -> market was open -> return True.
-    Handles ALL cases: weekends, holidays, Muhurat trading, unexpected closures.
+    True  = Nifty has a candle for today (market was open)
+    False = Nifty data fetched fine and its last candle is NOT today (weekend / holiday)
+    None  = could not get Nifty data at all (Yahoo blocked / rate-limited / down)
+
+    The old version returned False on a failed fetch, so a Yahoo hiccup made the whole run
+    skip silently ("market closed") - no report, no scout, no Groq calls, no email.
     """
     import yfinance as yf
-    try:
-        nifty = yf.download("^NSEI", period="5d", interval="1d", progress=False)
-        if nifty.empty:
-            print("[main] Could not fetch Nifty data -- treating as non-trading day.")
-            return False
-        last_traded = nifty.index[-1].date()
-        today = date.today()
-        if last_traded == today:
-            print(f"[main] Market traded today ({today})")
-            return True
-        else:
-            print(f"[main] Market closed today. Last traded: {last_traded}")
-            return False
+    today = date.today()
+    last_error = None
+
+    for attempt in (1, 2, 3):
+        try:
+            nifty = _flatten_columns(yf.download("^NSEI", period="5d", interval="1d", progress=False))
+            if nifty is not None and not nifty.empty:
+                last_traded = nifty.index[-1].date()
+                if last_traded == today:
+                    print(f"[main] Market traded today ({today})")
+                    return True
+                print(f"[main] Market closed today. Last traded: {last_traded}")
+                return False
+            last_error = "empty Nifty data"
+        except Exception as e:
+            last_error = e
+        print(f"[main] Nifty fetch attempt {attempt}/3 failed: {last_error}")
+        if attempt < 3:
+            time.sleep(5 * attempt)
+
+    try:   # second route to the same data
+        hist = _flatten_columns(yf.Ticker("^NSEI").history(period="5d", interval="1d"))
+        if hist is not None and not hist.empty:
+            last_traded = hist.index[-1].date()
+            print(f"[main] Nifty (history route) last traded: {last_traded}")
+            return last_traded == today
     except Exception as e:
-        print(f"[main] Nifty fetch error: {e} -- treating as non-trading day.")
-        return False
+        last_error = e
+
+    print(f"[main] Could not determine market status: {last_error}")
+    return None
 
 
 # ── MORNING JOB: Execute pending sells at open price (Flaw 3.4 Option A) ─────
@@ -334,7 +352,16 @@ def run_analysis(test_mode=False, morning_job=False):
     print("="*60 + "\n")
 
     # Market status check (Rule 1.1)
-    market_open_today = did_market_trade_today() if not test_mode else True
+    market_status = did_market_trade_today() if not test_mode else True
+    if market_status is None:
+        if date.today().weekday() < 5:
+            _note_issue("Could not confirm whether the market traded today (Yahoo data unavailable) — "
+                        "running the analysis anyway because today is a weekday.")
+            market_open_today = True
+        else:
+            market_open_today = False
+    else:
+        market_open_today = market_status
 
     # Market-independent tasks -- always run even on holidays
     if not test_mode:
@@ -348,6 +375,12 @@ def run_analysis(test_mode=False, morning_job=False):
     # Gate: stop here if market was closed
     if not market_open_today and not test_mode:
         print("[main] Market closed today -- skipping all market-dependent tasks.")
+        if date.today().weekday() < 5:
+            # a weekday with no market = holiday: say so, so silence never needs guessing
+            _send_alert("ℹ️ Portfolio AI: market closed today — analysis skipped",
+                        ["NSE had no trading session today (holiday), so no report, scout or Groq calls were run.",
+                         "Pending sells/buys are untouched and will run on the next trading morning."],
+                        color='#546E7A')
         print("="*60 + "\n")
         return []
 

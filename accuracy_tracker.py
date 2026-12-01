@@ -1,30 +1,28 @@
 """
 accuracy_tracker.py
 ===================
-Measures how the scout's recommendations actually performed.  Replaces the accuracy
-functions in weekly_monthly_summary.py (those become unused).
+How did the scout's recommendations perform?  Two accuracies, always shown at the top:
 
-What changed vs the old metric ("price today > price at recommendation"):
-  * records are de-duplicated by (date, ticker); a ticker already seen is flagged is_repeat
-  * headline numbers count UNIQUE tickers (first recommendation in the window) so one stock
-    repeated five days does not count five times
-  * each pick is walked day by day AFTER its recommendation date:
-        Low  <= stop   -> STOP     (exit at min(stop, that day's open))
-        High >= target -> TARGET   (exit at target)
-        30 calendar days passed -> EXPIRED (exit at that day's close)
-        same day stop AND target -> STOP (conservative)
-        otherwise -> OPEN (marked at the latest close)
-  * every pick is compared with Nifty 50 over the same dates (excess return)
-  * ONE yfinance download per ticker (+1 for ^NSEI) instead of one .info call per pick
+  1. ACCURACY BASED ON TARGET PRICE
+        % of the stocks recommended in the period whose price REACHED the target the scout
+        gave (the day's High touched the target on any trading day after the recommendation,
+        up to the last trading day before the email is sent).
+  2. ACCURACY BASED ON CMP
+        % of the stocks recommended in the period that are ABOVE their recommended price at
+        the CMP = last close of the trading day just before the email is sent.
 
-TRACK_STOP_PCT is a MEASUREMENT convention only. It is NOT the live sell rule.
+Period: 'weekly' = recommendations of the last 7 days, 'monthly' = last 30 days.
+Each ticker counts once (its first recommendation in the period) so a stock repeated on
+several days is not counted several times; the PDF still lists every recommendation.
+
+Each pick is also compared with Nifty 50 from its recommendation date to the same CMP date.
 
 Public API
-    get_recommendation_accuracy(force=False)   -> dict | None  (memoised per day)
-    compute_accuracy(picks, frames, nifty, sectors=None, today=None)   (pure, unit-testable)
-    generate_accuracy_pdf(acc)                 -> bytes | None
+    get_recommendation_accuracy(force=False, period='monthly') -> dict | None  (memoised/day)
+    compute_accuracy(picks, frames, nifty, sectors=None, today=None, period='monthly')  (pure)
+    generate_accuracy_pdf(acc) -> bytes | None
     send_accuracy_email(acc)
-    send_accuracy_report()                     (what the Saturday job calls)
+    send_accuracy_report(period='weekly')      (what the weekly / monthly jobs call)
 """
 
 import html as _html
@@ -34,13 +32,11 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 
-TRACK_STOP_PCT = 10.0     # tracking-only stop, % below the recommended price
-LOOKBACK_DAYS  = 30       # recommendations younger than this are measured
-EXPIRY_DAYS    = 30       # an open pick is closed out after this many calendar days
-NIFTY_SYMBOL   = '^NSEI'
+PERIODS = {'weekly': (7, 'Weekly'), 'monthly': (30, 'Monthly')}
+NIFTY_SYMBOL = '^NSEI'
 
-_CACHE         = {'key': None, 'value': None, 'ready': False}
-_SECTOR_CACHE  = {}
+_CACHE        = {}
+_SECTOR_CACHE = {}
 
 
 # ── small helpers ─────────────────────────────────────────────────────────────
@@ -49,9 +45,7 @@ def _f(value, default=None):
     """Tolerant float parser ('1,234.5', '₹12', None, NaN)."""
     try:
         x = float(str(value).replace(',', '').replace('₹', '').strip())
-        if x != x:
-            return default
-        return x
+        return default if x != x else x
     except (TypeError, ValueError):
         return default
 
@@ -76,7 +70,7 @@ def _flatten(df):
 
 
 def _normalise(frame):
-    """Return a clean Open/High/Low/Close frame with a tz-naive DatetimeIndex, or None."""
+    """Clean Open/High/Low/Close frame with a tz-naive sorted DatetimeIndex, or None."""
     df = _flatten(frame)
     if df is None or len(df) == 0:
         return None
@@ -95,17 +89,11 @@ def _normalise(frame):
 
 
 def _close_pairs(obj):
-    """(dates, closes) lists from a Series or an OHLC DataFrame; ([], []) if unusable."""
+    """(dates, closes) from a Series or OHLC DataFrame; ([], []) if unusable."""
     if obj is None:
         return [], []
     try:
-        if hasattr(obj, 'columns'):
-            df = _flatten(obj)
-            if 'Close' not in df.columns:
-                return [], []
-            s = df['Close']
-        else:
-            s = obj
+        s = _flatten(obj)['Close'] if hasattr(obj, 'columns') else obj
         s = s.dropna()
         idx = pd.to_datetime(s.index)
         if getattr(idx, 'tz', None) is not None:
@@ -117,36 +105,33 @@ def _close_pairs(obj):
 
 
 def _nifty_return(dates, closes, d0, d1):
-    """Nifty % change from the close on/before d0 to the close on/before d1."""
     if not dates:
         return None
-    i0 = bisect_right(dates, d0) - 1
-    i1 = bisect_right(dates, d1) - 1
+    i0, i1 = bisect_right(dates, d0) - 1, bisect_right(dates, d1) - 1
     if i0 < 0 or i1 < 0 or closes[i0] <= 0:
         return None
     return round((closes[i1] / closes[i0] - 1) * 100, 2)
 
 
-# ── step 1: turn log rows into picks ──────────────────────────────────────────
+def _signed(x, suffix='%'):
+    return '-' if x is None else f"{'+' if x >= 0 else ''}{x:.1f}{suffix}"
 
-def load_picks(records, today=None, lookback=LOOKBACK_DAYS):
-    """
-    RecommendationsLog rows -> list of picks (oldest first).
-    Drops unreadable rows, de-duplicates by (date, ticker), flags is_repeat.
-    """
+
+# ── step 1: RecommendationsLog rows -> picks ──────────────────────────────────
+
+def load_picks(records, today=None, lookback=30):
+    """Valid rows inside the period, de-duplicated by (date, ticker), repeats flagged."""
     today  = today or date.today()
     cutoff = today - timedelta(days=lookback)
-    rows   = []
+    rows = []
     for r in records or []:
         d = _parse_date(r.get('Date'))
         t = str(r.get('Ticker', '')).strip().upper()
         p = _f(r.get('Recommended Price'))
-        if not d or not t or not p or p <= 0:
-            continue
-        if d < cutoff or d > today:
+        if not d or not t or not p or p <= 0 or d < cutoff or d > today:
             continue
         target = _f(r.get('Target Price'), 0.0) or 0.0
-        if target <= p:                 # a target at/below the entry price is meaningless
+        if target <= p:                       # a target at/below the entry price is meaningless
             target = 0.0
         rows.append((d, t, p, target, str(r.get('Sector', '') or '').strip()))
     rows.sort(key=lambda x: (x[0], x[1]))
@@ -162,101 +147,96 @@ def load_picks(records, today=None, lookback=LOOKBACK_DAYS):
     return picks
 
 
-# ── step 2: walk one pick forward through daily candles ───────────────────────
+# ── step 2: one pick against its price history ────────────────────────────────
 
 def evaluate_pick(pick, df, today=None):
+    """
+    target_reached : any trading day AFTER the recommendation date, up to `today`, with High >= target
+    cmp            : close of the last trading day on/before `today`
+    """
     today = today or date.today()
-    d0, price, target = pick['date'], pick['rec_price'], pick['target']
-    stop   = price * (1 - TRACK_STOP_PCT / 100.0)
-    dates  = [ts.date() for ts in df.index]
-    latest = float(df['Close'].iloc[-1])
-
-    status, exit_price, exit_date = 'OPEN', latest, dates[-1]
-    for day, (o, h, l, c) in zip(dates, df[['Open', 'High', 'Low', 'Close']].itertuples(index=False)):
-        if day <= d0:
-            continue
+    d0, target = pick['date'], pick['target']
+    reached_on = None
+    cmp_price, cmp_date = None, None
+    for ts, (h, c) in zip(df.index, df[['High', 'Close']].itertuples(index=False)):
+        day = ts.date()
         if day > today:
             break
-        if l <= stop:                                   # checked first: same-day both -> STOP
-            status, exit_price, exit_date = 'STOP', min(stop, float(o)), day
-            break
-        if target > 0 and h >= target:
-            status, exit_price, exit_date = 'TARGET', target, day
-            break
-        if (day - d0).days >= EXPIRY_DAYS:
-            status, exit_price, exit_date = 'EXPIRED', float(c), day
-            break
-    return {'status': status, 'exit_price': exit_price, 'exit_date': exit_date,
-            'current': latest, 'stop': stop}
+        cmp_price, cmp_date = float(c), day
+        if reached_on is None and day > d0 and target > 0 and h >= target:
+            reached_on = day
+    if cmp_price is None:
+        return None
+    return {'target_reached': reached_on is not None, 'target_date': reached_on,
+            'cmp': cmp_price, 'cmp_date': cmp_date}
 
 
-# ── step 3: everything together (pure function) ───────────────────────────────
+# ── step 3: whole period (pure function) ──────────────────────────────────────
 
-def compute_accuracy(picks, frames, nifty=None, sectors=None, today=None):
-    """
-    picks   : output of load_picks
-    frames  : {ticker: OHLC DataFrame}
-    nifty   : Nifty OHLC DataFrame or Close Series
-    sectors : {ticker: sector} fallback when the log row has no sector
-    """
-    today   = today or date.today()
+def compute_accuracy(picks, frames, nifty=None, sectors=None, today=None, period='monthly'):
+    today = today or date.today()
+    days, label = PERIODS.get(period, PERIODS['monthly'])
     sectors = sectors or {}
     n_dates, n_closes = _close_pairs(nifty)
 
     results, nodata = [], 0
     for p in picks:
         df = _normalise((frames or {}).get(p['ticker']))
-        if df is None:
+        ev = evaluate_pick(p, df, today) if df is not None else None
+        if ev is None:
             nodata += 1
             continue
-        ev       = evaluate_pick(p, df, today)
-        price    = p['rec_price']
-        ret      = round((ev['exit_price'] / price - 1) * 100, 2)
-        cur_ret  = round((ev['current'] / price - 1) * 100, 2)
-        n_ret    = _nifty_return(n_dates, n_closes, p['date'], ev['exit_date'])
-        excess   = round(ret - n_ret, 2) if n_ret is not None else None
+        price   = p['rec_price']
+        ret     = round((ev['cmp'] / price - 1) * 100, 2)
+        n_ret   = _nifty_return(n_dates, n_closes, p['date'], ev['cmp_date'])
         results.append({
-            'ticker':             p['ticker'],
-            'sector':             p['sector'] or sectors.get(p['ticker']) or 'N/A',
-            'date':               p['date'].strftime('%Y-%m-%d'),
-            'rec_price':          round(price, 2),
-            'current':            round(ev['current'], 2),
-            'target':             round(p['target'], 2),
-            'target_hit':         ev['status'] == 'TARGET',
-            'status':             ev['status'],
-            'exit_price':         round(ev['exit_price'], 2),
-            'exit_date':          ev['exit_date'].strftime('%Y-%m-%d'),
-            'return_pct':         ret,             # outcome return (exit vs rec price)
-            'current_return_pct': cur_ret,         # latest close vs rec price
-            'nifty_return_pct':   n_ret,
-            'excess_pct':         excess,
-            'is_repeat':          p['is_repeat'],
+            'ticker':           p['ticker'],
+            'sector':           p['sector'] or sectors.get(p['ticker']) or 'N/A',
+            'date':             p['date'].strftime('%Y-%m-%d'),
+            'rec_price':        round(price, 2),
+            'target':           round(p['target'], 2),
+            'current':          round(ev['cmp'], 2),                 # CMP
+            'cmp_date':         ev['cmp_date'].strftime('%Y-%m-%d'),
+            'target_hit':       ev['target_reached'],
+            'target_date':      ev['target_date'].strftime('%Y-%m-%d') if ev['target_date'] else None,
+            'status':           'TARGET' if ev['target_reached'] else 'OPEN',
+            'return_pct':       ret,                                 # CMP vs recommended price
+            'current_return_pct': ret,
+            'nifty_return_pct': n_ret,
+            'excess_pct':       round(ret - n_ret, 2) if n_ret is not None else None,
+            'is_repeat':        p['is_repeat'],
         })
 
     if not results:
         return None
 
-    uniq = [r for r in results if not r['is_repeat']]
-    total = len(uniq)
-    profitable = sum(1 for r in uniq if r['current_return_pct'] > 0)     # old metric kept
-    with_n = [r for r in uniq if r['excess_pct'] is not None]
-    count = lambda s: sum(1 for r in uniq if r['status'] == s)
+    uniq        = [r for r in results if not r['is_repeat']]
+    total       = len(uniq)
+    with_target = [r for r in uniq if r['target'] > 0]
+    hits        = sum(1 for r in with_target if r['target_hit'])
+    profitable  = sum(1 for r in uniq if r['return_pct'] > 0)
+    with_n      = [r for r in uniq if r['excess_pct'] is not None]
     return {
-        'total':          total,
-        'total_picks':    len(results),
-        'profitable':     profitable,
-        'accuracy_pct':   round(profitable / total * 100, 1) if total else 0.0,
-        'n_target':       count('TARGET'),
-        'n_stop':         count('STOP'),
-        'n_open':         count('OPEN'),
-        'n_expired':      count('EXPIRED'),
-        'beat_nifty_pct': round(sum(1 for r in with_n if r['excess_pct'] > 0) / len(with_n) * 100, 1)
-                          if with_n else None,
-        'avg_return':     round(sum(r['return_pct'] for r in uniq) / total, 2) if total else 0.0,
-        'avg_excess':     round(sum(r['excess_pct'] for r in with_n) / len(with_n), 2) if with_n else None,
-        'no_data':        nodata,
-        'generated':      today.strftime('%Y-%m-%d'),
-        'results':        results,
+        'period':              period,
+        'period_label':        label,
+        'days':                days,
+        'total':               total,
+        'total_picks':         len(results),
+        'target_total':        len(with_target),
+        'target_hits':         hits,
+        'target_accuracy_pct': round(hits / len(with_target) * 100, 1) if with_target else None,
+        'profitable':          profitable,
+        'cmp_accuracy_pct':    round(profitable / total * 100, 1),
+        'accuracy_pct':        round(profitable / total * 100, 1),   # legacy key (dashboard) = CMP based
+        'n_target':            hits,                                  # legacy key
+        'avg_return':          round(sum(r['return_pct'] for r in uniq) / total, 2),
+        'beat_nifty_pct':      round(sum(1 for r in with_n if r['excess_pct'] > 0) / len(with_n) * 100, 1)
+                               if with_n else None,
+        'avg_excess':          round(sum(r['excess_pct'] for r in with_n) / len(with_n), 2) if with_n else None,
+        'cmp_as_of':           max(r['cmp_date'] for r in results),
+        'no_data':             nodata,
+        'generated':           today.strftime('%Y-%m-%d'),
+        'results':             results,
     }
 
 
@@ -287,49 +267,48 @@ def _download_frames(picks, today):
     frames = {}
     for ticker, d in first.items():
         try:
-            frames[ticker] = _download(ticker + _suffix(), d - timedelta(days=5),
-                                       today + timedelta(days=1))
+            frames[ticker] = _download(ticker + _suffix(), d - timedelta(days=5), today + timedelta(days=1))
         except Exception as e:
             print(f"[accuracy] Price download failed for {ticker}: {e}")
     return frames
 
 
 def _lookup_sector(ticker):
-    if ticker in _SECTOR_CACHE:
-        return _SECTOR_CACHE[ticker]
-    sector = 'N/A'
-    try:
-        import yfinance as yf
-        sector = yf.Ticker(ticker + _suffix()).info.get('sector') or 'N/A'
-    except Exception:
-        pass
-    _SECTOR_CACHE[ticker] = sector
-    return sector
+    if ticker not in _SECTOR_CACHE:
+        sector = 'N/A'
+        try:
+            import yfinance as yf
+            sector = yf.Ticker(ticker + _suffix()).info.get('sector') or 'N/A'
+        except Exception:
+            pass
+        _SECTOR_CACHE[ticker] = sector
+    return _SECTOR_CACHE[ticker]
 
 
-def get_recommendation_accuracy(force=False):
-    """Accuracy stats for the last 30 days, or None. Memoised per calendar day."""
-    key = date.today().isoformat()
-    if not force and _CACHE['ready'] and _CACHE['key'] == key:
-        return _CACHE['value']
+def get_recommendation_accuracy(force=False, period='monthly'):
+    """Accuracy stats for 'weekly' (7 days) or 'monthly' (30 days), or None. Memoised per day+period."""
+    key = (date.today().isoformat(), period)
+    if not force and key in _CACHE:
+        return _CACHE[key]
     try:
         from sheets_handler import get_recommendations_log
         today = date.today()
-        picks = load_picks(get_recommendations_log(), today=today)
+        days  = PERIODS.get(period, PERIODS['monthly'])[0]
+        picks = load_picks(get_recommendations_log(), today=today, lookback=days)
         if not picks:
             acc = None
         else:
-            frames  = _download_frames(picks, today)
-            first   = min(p['date'] for p in picks)
+            frames = _download_frames(picks, today)
+            first  = min(p['date'] for p in picks)
             try:
                 nifty = _download(NIFTY_SYMBOL, first - timedelta(days=7), today + timedelta(days=1))
             except Exception as e:
-                print(f"[accuracy] Nifty download failed (excess return skipped): {e}")
+                print(f"[accuracy] Nifty download failed (vs-Nifty skipped): {e}")
                 nifty = None
             sectors = {p['ticker']: _lookup_sector(p['ticker'])
                        for p in picks if not p['is_repeat'] and not p['sector']}
-            acc = compute_accuracy(picks, frames, nifty, sectors, today)
-        _CACHE.update({'key': key, 'value': acc, 'ready': True})
+            acc = compute_accuracy(picks, frames, nifty, sectors, today, period)
+        _CACHE[key] = acc
         return acc
     except Exception as e:
         print(f"[accuracy] Error calculating recommendation accuracy: {e}")
@@ -338,12 +317,8 @@ def get_recommendation_accuracy(force=False):
 
 # ── PDF (plain text only: Helvetica cannot draw emoji or the rupee sign) ──────
 
-def _signed(x, suffix='%'):
-    return '-' if x is None else f"{'+' if x >= 0 else ''}{x:.1f}{suffix}"
-
-
-_OUTCOME_TEXT = {'TARGET': 'Target hit', 'STOP': 'Stopped (-10%)',
-                 'EXPIRED': 'Expired', 'OPEN': 'Open'}
+def _pct(x):
+    return 'n/a' if x is None else f"{x}%"
 
 
 def generate_accuracy_pdf(acc):
@@ -367,37 +342,38 @@ def generate_accuracy_pdf(acc):
                                textColor=colors.HexColor('#4A5568'), spaceAfter=10)
         note  = ParagraphStyle('N', parent=styles['Normal'], fontSize=7,
                                textColor=colors.HexColor('#777777'))
-        el = [Paragraph('Portfolio AI - Recommendation Accuracy Report', title)]
-        beat = f"{acc['beat_nifty_pct']}%" if acc.get('beat_nifty_pct') is not None else 'n/a'
-        el.append(Paragraph(
-            f"Last {LOOKBACK_DAYS} days | Generated {acc['generated']} | "
-            f"{acc['total']} unique tickers ({acc['total_picks']} picks incl. repeats) | "
-            f"Profitable now: {acc['profitable']} ({acc['accuracy_pct']}%) | Beat Nifty: {beat}", sub))
+        el = [Paragraph(f"Portfolio AI - {acc['period_label']} Recommendation Accuracy", title),
+              Paragraph(f"Last {acc['days']} days | Generated {acc['generated']} | CMP = last close on "
+                        f"{acc['cmp_as_of']} | {acc['total']} stocks recommended "
+                        f"({acc['total_picks']} picks incl. repeats)", sub)]
 
-        head = [['UNIQUE', 'PROFITABLE', 'TARGET', 'STOP', 'OPEN', 'EXPIRED', 'AVG RETURN', 'AVG VS NIFTY'],
-                [acc['total'], acc['profitable'], acc['n_target'], acc['n_stop'], acc['n_open'],
-                 acc['n_expired'], _signed(acc['avg_return']), _signed(acc.get('avg_excess'))]]
-        ht = Table([[str(c) for c in row] for row in head], colWidths=[3.2*cm]*8)
+        head = [['ACCURACY BASED ON TARGET PRICE', 'ACCURACY BASED ON CMP', 'STOCKS', 'AVG RETURN (CMP)', 'AVG VS NIFTY'],
+                [f"{_pct(acc['target_accuracy_pct'])}  ({acc['target_hits']} of {acc['target_total']} reached target)",
+                 f"{_pct(acc['cmp_accuracy_pct'])}  ({acc['profitable']} of {acc['total']} above rec. price)",
+                 str(acc['total']), _signed(acc['avg_return']), _signed(acc.get('avg_excess'))]]
+        ht = Table(head, colWidths=[7.4*cm, 7.4*cm, 2.6*cm, 4.4*cm, 4.4*cm])
         ht.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1B3A6B')),
             ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'), ('FONTSIZE', (0, 0), (-1, 0), 8),
             ('BACKGROUND', (0, 1), (-1, 1), colors.HexColor('#F0F4F8')),
-            ('FONTNAME', (0, 1), (-1, 1), 'Helvetica-Bold'), ('FONTSIZE', (0, 1), (-1, 1), 11),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('FONTNAME', (0, 1), (-1, 1), 'Helvetica-Bold'), ('FONTSIZE', (0, 1), (-1, 1), 10),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
             ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CCCCCC'))]))
         el += [ht, Spacer(1, 0.5*cm)]
 
-        rows = [['#', 'DATE', 'TICKER', 'SECTOR', 'REC (Rs.)', 'CURRENT (Rs.)', 'TARGET (Rs.)',
-                 'RETURN', 'VS NIFTY', 'OUTCOME']]
+        rows = [['#', 'DATE', 'TICKER', 'SECTOR', 'REC (Rs.)', 'TARGET (Rs.)', 'CMP (Rs.)',
+                 'CMP RETURN', 'VS NIFTY', 'TARGET REACHED?']]
         ordered = sorted(acc['results'], key=lambda r: (r['date'], r['ticker']))
         for i, r in enumerate(ordered, 1):
+            reached = (f"Yes ({r['target_date']})" if r['target_hit']
+                       else ('No' if r['target'] > 0 else 'n/a'))
             rows.append([str(i), r['date'], r['ticker'] + ('*' if r['is_repeat'] else ''),
-                         str(r['sector'])[:22], f"{r['rec_price']:,.2f}", f"{r['current']:,.2f}",
-                         f"{r['target']:,.2f}" if r['target'] > 0 else 'N/A',
-                         _signed(r['return_pct']), _signed(r['excess_pct']),
-                         _OUTCOME_TEXT.get(r['status'], r['status'])])
-        widths = [0.8*cm, 2.2*cm, 2.6*cm, 4.2*cm, 2.5*cm, 2.7*cm, 2.6*cm, 2.1*cm, 2.2*cm, 2.9*cm]
+                         str(r['sector'])[:22], f"{r['rec_price']:,.2f}",
+                         f"{r['target']:,.2f}" if r['target'] > 0 else 'N/A', f"{r['current']:,.2f}",
+                         _signed(r['return_pct']), _signed(r['excess_pct']), reached])
+        widths = [0.8*cm, 2.1*cm, 2.5*cm, 4.0*cm, 2.3*cm, 2.5*cm, 2.3*cm, 2.3*cm, 2.1*cm, 3.8*cm]
         t = Table(rows, colWidths=widths, repeatRows=1)
         style = [('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1565C0')),
                  ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -408,17 +384,17 @@ def generate_accuracy_pdf(acc):
                  ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F7F9FC')]),
                  ('TOPPADDING', (0, 0), (-1, -1), 3), ('BOTTOMPADDING', (0, 0), (-1, -1), 3)]
         for i, r in enumerate(ordered, 1):
-            good = r['return_pct'] >= 0
             style.append(('TEXTCOLOR', (7, i), (7, i),
-                          colors.HexColor('#2E7D32') if good else colors.HexColor('#C62828')))
-            if r['status'] == 'TARGET':
+                          colors.HexColor('#2E7D32') if r['return_pct'] >= 0 else colors.HexColor('#C62828')))
+            if r['target_hit']:
                 style.append(('BACKGROUND', (0, i), (-1, i), colors.HexColor('#E8F5E9')))
         t.setStyle(TableStyle(style))
         el += [t, Spacer(1, 0.4*cm), Paragraph(
-            "* = repeat recommendation of a ticker already listed earlier; headline numbers count each "
-            f"ticker once. The {TRACK_STOP_PCT:.0f}% stop is a tracking convention for this report, not the "
-            "live sell rule. RETURN = result at exit (target / stop / expiry) or latest close if still open. "
-            "VS NIFTY = RETURN minus Nifty 50 over the same dates. Not financial advice.", note)]
+            "Accuracy based on target price = stocks whose High reached the recommended target on any trading day after "
+            "the recommendation / stocks recommended. Accuracy based on CMP = stocks whose last close (CMP) is above the "
+            "recommended price / stocks recommended. * = repeat recommendation of a ticker already listed earlier "
+            "(counted once in the accuracies). VS NIFTY = CMP return minus Nifty 50 return over the same dates. "
+            "Not financial advice.", note)]
         doc.build(el)
         return buf.getvalue()
     except Exception as e:
@@ -429,7 +405,7 @@ def generate_accuracy_pdf(acc):
 # ── email ─────────────────────────────────────────────────────────────────────
 
 def _send_html_with_pdf(subject, html_body, pdf_bytes, filename):
-    """Own copy of the HTML-email-with-PDF helper (no cross-import)."""
+    """HTML email with a PDF attachment via Gmail SMTP; falls back to HTML-only."""
     import smtplib
     from email.mime.application import MIMEApplication
     from email.mime.multipart import MIMEMultipart
@@ -459,26 +435,25 @@ def _send_html_with_pdf(subject, html_body, pdf_bytes, filename):
 def build_accuracy_html(acc, has_pdf):
     esc = _html.escape
     uniq = unique_results(acc)
-    a = acc['accuracy_pct']
-    color = '#2E7D32' if a >= 60 else '#E65100' if a >= 50 else '#C62828'
-    label = 'Good' if a >= 60 else 'Average' if a >= 50 else 'Needs improvement'
-    beat = f"{acc['beat_nifty_pct']}%" if acc.get('beat_nifty_pct') is not None else 'n/a'
+    ta, ca = acc['target_accuracy_pct'], acc['cmp_accuracy_pct']
+    color = lambda v: '#9E9E9E' if v is None else '#2E7D32' if v >= 60 else '#E65100' if v >= 40 else '#C62828'
+    beat = _pct(acc.get('beat_nifty_pct'))
 
     sec = {}
     for r in uniq:
-        s = sec.setdefault(r['sector'], {'n': 0, 'win': 0, 'tgt': 0, 'stop': 0})
+        s = sec.setdefault(r['sector'], {'n': 0, 'tn': 0, 'hit': 0, 'up': 0})
         s['n'] += 1
-        s['win'] += r['current_return_pct'] > 0
-        s['tgt'] += r['status'] == 'TARGET'
-        s['stop'] += r['status'] == 'STOP'
+        s['up'] += r['return_pct'] > 0
+        if r['target'] > 0:
+            s['tn'] += 1
+            s['hit'] += r['target_hit']
+    td = "padding:8px;text-align:center;border-bottom:1px solid #eee;"
     sector_rows = ''.join(
         f"<tr><td style='padding:8px 12px;border-bottom:1px solid #eee;'>{esc(str(k))}</td>"
-        f"<td style='padding:8px;text-align:center;border-bottom:1px solid #eee;'>{v['n']}</td>"
-        f"<td style='padding:8px;text-align:center;border-bottom:1px solid #eee;color:#2E7D32;'>{v['win']}</td>"
-        f"<td style='padding:8px;text-align:center;border-bottom:1px solid #eee;'>{v['tgt']}</td>"
-        f"<td style='padding:8px;text-align:center;border-bottom:1px solid #eee;color:#C62828;'>{v['stop']}</td>"
-        f"<td style='padding:8px;text-align:center;border-bottom:1px solid #eee;font-weight:bold;'>"
-        f"{round(v['win'] / v['n'] * 100)}%</td></tr>"
+        f"<td style='{td}'>{v['n']}</td><td style='{td}'>{v['hit']}/{v['tn']}</td>"
+        f"<td style='{td}font-weight:bold;'>{round(v['hit'] / v['tn'] * 100) if v['tn'] else 0}%</td>"
+        f"<td style='{td}'>{v['up']}/{v['n']}</td>"
+        f"<td style='{td}font-weight:bold;'>{round(v['up'] / v['n'] * 100)}%</td></tr>"
         for k, v in sorted(sec.items(), key=lambda kv: kv[1]['n'], reverse=True))
 
     ranked = sorted(uniq, key=lambda r: r['return_pct'], reverse=True)
@@ -487,66 +462,65 @@ def build_accuracy_html(acc, has_pdf):
         out = ''
         for r in picks:
             c = '#2E7D32' if r['return_pct'] >= 0 else '#C62828'
-            out += (f"<tr><td style='padding:6px 10px;border-bottom:1px solid #eee;font-weight:bold;'>"
-                    f"{esc(r['ticker'])}</td><td style='padding:6px 10px;border-bottom:1px solid #eee;"
-                    f"font-size:11px;color:#666;'>{esc(str(r['sector'])[:15])}</td>"
-                    f"<td style='padding:6px 10px;border-bottom:1px solid #eee;color:{c};font-weight:bold;'>"
-                    f"{_signed(r['return_pct'])}</td><td style='padding:6px 10px;border-bottom:1px solid #eee;"
-                    f"font-size:11px;color:#888;'>{_OUTCOME_TEXT.get(r['status'], r['status'])}</td></tr>")
+            flag = 'target reached' if r['target_hit'] else ''
+            out += (f"<tr><td style='padding:6px 10px;border-bottom:1px solid #eee;font-weight:bold;'>{esc(r['ticker'])}</td>"
+                    f"<td style='padding:6px 10px;border-bottom:1px solid #eee;font-size:11px;color:#666;'>{esc(str(r['sector'])[:15])}</td>"
+                    f"<td style='padding:6px 10px;border-bottom:1px solid #eee;color:{c};font-weight:bold;'>{_signed(r['return_pct'])}</td>"
+                    f"<td style='padding:6px 10px;border-bottom:1px solid #eee;font-size:11px;color:#888;'>{flag}</td></tr>")
         return out
 
-    def card(title, value, bg='white', fg='#222'):
-        return (f"<div style='flex:1;background:{bg};padding:14px;border-radius:10px;text-align:center;"
-                f"min-width:110px;box-shadow:0 2px 6px rgba(0,0,0,0.08);'><div style='font-size:11px;"
-                f"color:#888;text-transform:uppercase;margin-bottom:6px;'>{title}</div>"
-                f"<div style='font-size:28px;font-weight:bold;color:{fg};'>{value}</div></div>")
+    def big(title, value, sub, col):
+        return (f"<div style='flex:1;background:white;padding:18px;border-radius:10px;text-align:center;min-width:240px;"
+                f"box-shadow:0 2px 6px rgba(0,0,0,0.1);border-top:5px solid {col};'>"
+                f"<div style='font-size:12px;color:#555;text-transform:uppercase;font-weight:bold;margin-bottom:8px;'>{title}</div>"
+                f"<div style='font-size:40px;font-weight:bold;color:{col};'>{value}</div>"
+                f"<div style='font-size:12px;color:#777;margin-top:6px;'>{sub}</div></div>")
 
-    pdf_note = (f"<div style='background:#E3F2FD;border-left:4px solid #1565C0;padding:12px 16px;"
-                f"border-radius:4px;margin-bottom:16px;font-size:13px;'><strong>Full list of all "
-                f"{acc['total_picks']} picks is attached as a PDF.</strong></div>") if has_pdf else (
-                "<div style='background:#FFF3E0;border-left:4px solid #E65100;padding:12px 16px;"
-                "border-radius:4px;margin-bottom:16px;font-size:13px;'>PDF could not be generated this "
-                "week (reportlab missing or an error) - check the run log.</div>")
-    nodata = (f"<div style='font-size:12px;color:#E65100;margin-bottom:12px;'>{acc['no_data']} pick(s) "
-              f"skipped: no price data.</div>") if acc.get('no_data') else ''
+    def small(title, value):
+        return (f"<div style='flex:1;background:white;padding:12px;border-radius:10px;text-align:center;min-width:110px;"
+                f"box-shadow:0 2px 6px rgba(0,0,0,0.08);'><div style='font-size:11px;color:#888;text-transform:uppercase;'>{title}</div>"
+                f"<div style='font-size:22px;font-weight:bold;'>{value}</div></div>")
+
+    pdf_note = ("<div style='background:#E3F2FD;border-left:4px solid #1565C0;padding:12px 16px;border-radius:4px;"
+                f"margin-bottom:16px;font-size:13px;'><strong>Full list of all {acc['total_picks']} picks is attached as a PDF.</strong></div>"
+                ) if has_pdf else ("<div style='background:#FFF3E0;border-left:4px solid #E65100;padding:12px 16px;border-radius:4px;"
+                                   "margin-bottom:16px;font-size:13px;'>PDF could not be generated this time - check the run log.</div>")
+    nodata = (f"<div style='font-size:12px;color:#E65100;margin-bottom:12px;'>{acc['no_data']} pick(s) skipped: no price data.</div>"
+              ) if acc.get('no_data') else ''
     return f"""<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
 <body style="font-family:Arial,sans-serif;max-width:820px;margin:auto;background:#f5f5f5;padding:20px;">
   <div style="background:linear-gradient(135deg,#0D47A1,#1565C0);color:white;padding:24px;border-radius:12px;margin-bottom:20px;">
-    <h1 style="margin:0;font-size:22px;">AI Recommendation Accuracy Report</h1>
-    <p style="margin:6px 0 0;opacity:0.85;">Last {LOOKBACK_DAYS} days | {acc['generated']} | {acc['total']} unique tickers ({acc['total_picks']} picks incl. repeats)</p>
+    <h1 style="margin:0;font-size:22px;">{acc['period_label']} AI Recommendation Accuracy</h1>
+    <p style="margin:6px 0 0;opacity:0.85;">Last {acc['days']} days | {acc['total']} stocks recommended | CMP = last close on {acc['cmp_as_of']}</p>
+  </div>
+  <div style="display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+    {big('Accuracy based on target price', _pct(ta), f"{acc['target_hits']} of {acc['target_total']} stocks reached the recommended target", color(ta))}
+    {big('Accuracy based on CMP', _pct(ca), f"{acc['profitable']} of {acc['total']} stocks are above the recommended price", color(ca))}
   </div>
   <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;">
-    {card('Accuracy', f"{a}%", fg=color)}
-    {card('Unique picks', acc['total'])}
-    {card('Profitable now', acc['profitable'], '#E8F5E9', '#2E7D32')}
-    {card('Targets hit', acc['n_target'], '#FFF8E1', '#E65100')}
-    {card('Stopped', acc['n_stop'], '#FFEBEE', '#C62828')}
-    {card('Beat Nifty', beat)}
-  </div>
-  <div style="background:white;border-radius:10px;padding:14px 16px;margin-bottom:20px;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,0.08);">
-    Accuracy ({label}) = unique picks currently above their recommended price. Average outcome return
-    {_signed(acc['avg_return'])}; average vs Nifty {_signed(acc.get('avg_excess'))}. Open: {acc['n_open']}, expired: {acc['n_expired']}.
+    {small('Stocks recommended', acc['total'])}{small('Avg return (CMP)', _signed(acc['avg_return']))}
+    {small('Avg vs Nifty', _signed(acc.get('avg_excess')))}{small('Beat Nifty', beat)}
   </div>
   {nodata}
   <div style="background:white;border-radius:10px;padding:16px;margin-bottom:20px;box-shadow:0 2px 6px rgba(0,0,0,0.08);">
-    <h3 style="margin:0 0 12px;font-size:15px;color:#1565C0;">Accuracy by sector (unique picks)</h3>
+    <h3 style="margin:0 0 12px;font-size:15px;color:#1565C0;">By sector</h3>
     <table style="width:100%;border-collapse:collapse;font-size:13px;">
-      <tr style="background:#1565C0;color:white;"><th style="padding:8px 12px;text-align:left;">Sector</th><th>Picks</th><th>Profitable</th><th>Target</th><th>Stop</th><th>Accuracy</th></tr>
+      <tr style="background:#1565C0;color:white;"><th style="padding:8px 12px;text-align:left;">Sector</th><th>Stocks</th><th>Reached target</th><th>Target acc.</th><th>Above rec. price</th><th>CMP acc.</th></tr>
       {sector_rows}
     </table>
   </div>
   <div style="display:flex;gap:16px;margin-bottom:20px;">
     <div style="flex:1;background:white;border-radius:10px;padding:16px;box-shadow:0 2px 6px rgba(0,0,0,0.08);">
-      <h3 style="margin:0 0 10px;font-size:14px;color:#2E7D32;">Top 5 picks</h3>
+      <h3 style="margin:0 0 10px;font-size:14px;color:#2E7D32;">Top 5 (CMP return)</h3>
       <table style="width:100%;border-collapse:collapse;font-size:12px;">{mini(ranked[:5])}</table></div>
     <div style="flex:1;background:white;border-radius:10px;padding:16px;box-shadow:0 2px 6px rgba(0,0,0,0.08);">
-      <h3 style="margin:0 0 10px;font-size:14px;color:#C62828;">Bottom 5 picks</h3>
+      <h3 style="margin:0 0 10px;font-size:14px;color:#C62828;">Bottom 5 (CMP return)</h3>
       <table style="width:100%;border-collapse:collapse;font-size:12px;">{mini(ranked[-5:][::-1])}</table></div>
   </div>
   {pdf_note}
   <div style="font-size:11px;color:#888;line-height:1.6;margin-bottom:12px;">
-    The {TRACK_STOP_PCT:.0f}% stop used here is a measurement convention for this report - it is NOT your live sell rule.
-    If a stop and the target were both touched on the same day, the pick is counted as stopped.
+    Target accuracy: the stock's daily High touched the recommended target on any trading day after the recommendation.
+    CMP accuracy: last close before this email vs the recommended price. Each ticker is counted once.
   </div>
   <div style="text-align:center;color:#aaa;font-size:11px;padding:12px;">Generated by Portfolio AI | Not financial advice</div>
 </body></html>"""
@@ -556,30 +530,31 @@ def send_accuracy_email(acc):
     if not acc:
         print("[accuracy] No accuracy data - skipping accuracy email.")
         return
-    pdf = generate_accuracy_pdf(acc)
+    pdf  = generate_accuracy_pdf(acc)
     body = build_accuracy_html(acc, has_pdf=bool(pdf))
     today_str = datetime.now().strftime('%d %B %Y')
-    subject = (f"AI Accuracy Report | {acc['accuracy_pct']}% | {acc['profitable']}/{acc['total']} "
-               f"unique picks profitable | {acc['n_target']} targets hit | {today_str}")
+    subject = (f"{acc['period_label']} AI Accuracy | Target price: {_pct(acc['target_accuracy_pct'])} | "
+               f"CMP: {_pct(acc['cmp_accuracy_pct'])} | {acc['total']} stocks | {today_str}")
     if pdf:
-        _send_html_with_pdf(subject, body, pdf, f"AI_Accuracy_{today_str.replace(' ', '_')}.pdf")
+        _send_html_with_pdf(subject, body, pdf, f"AI_Accuracy_{acc['period_label']}_{today_str.replace(' ', '_')}.pdf")
     else:
         from email_handler import send_report_email
         send_report_email(subject, body)
     print("[accuracy] AI accuracy email sent.")
 
 
-def send_accuracy_report():
-    """What the Saturday job calls. Never raises."""
+def send_accuracy_report(period='weekly'):
+    """What the weekly / monthly jobs call. Never raises."""
     try:
-        send_accuracy_email(get_recommendation_accuracy(force=True))
+        send_accuracy_email(get_recommendation_accuracy(force=True, period=period))
     except Exception as e:
         print(f"[accuracy] send_accuracy_report failed: {e}")
 
 
 if __name__ == "__main__":
     import sys
-    result = get_recommendation_accuracy(force=True)
+    per = 'monthly' if '--monthly' in sys.argv else 'weekly'
+    result = get_recommendation_accuracy(force=True, period=per)
     if result is None:
         print("No accuracy data.")
     else:

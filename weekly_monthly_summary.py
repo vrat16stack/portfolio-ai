@@ -962,7 +962,7 @@ def send_weekly_summary():
     # Q4: Separate accuracy email with PDF
     print("[summary] Generating AI accuracy email...")
     from accuracy_tracker import send_accuracy_report
-    send_accuracy_report()
+    send_accuracy_report('weekly')
 
 
 def send_monthly_summary():
@@ -977,6 +977,11 @@ def send_monthly_summary():
                f"Data: {data.get('data_date', data['date'])}")
     send_report_email(subject, html)
     print("[summary] Monthly summary sent.")
+
+    # Monthly accuracy email (all stocks recommended in the last 30 days)
+    print("[summary] Generating monthly AI accuracy email...")
+    from accuracy_tracker import send_accuracy_report
+    send_accuracy_report('monthly')
 
 
 def should_send_weekly():
