@@ -146,27 +146,24 @@ _sector_momentum_cache = {}
 
 def is_after_market_close():
     """
-    Q1 FIX: Returns True only after 3:30 PM IST on weekdays.
-    Prevents scout email from sending during market hours even if GitHub
-    runs the job early due to queue delays or clock drift.
+    Q1 FIX (revised): the scout email is blocked ONLY while a trading session may be in progress
+    (weekday 09:15-15:30 IST), so it never goes out on half-finished intraday data.
+
+    The old rule ("blocked before 15:30 IST, and all weekend") also blocked a run that GitHub
+    started many hours late - e.g. the 3:45 PM job starting at 3:30 AM the next day - so the
+    picks were neither e-mailed nor logged. Before 09:15 the previous session is already final,
+    so that is allowed. main.py has already confirmed there is a finished session to analyse.
     """
     ist     = timezone(timedelta(hours=5, minutes=30))
     now_ist = datetime.now(ist)
+    minutes = now_ist.hour * 60 + now_ist.minute
 
-    # Weekend — market closed, no scout
-    if now_ist.weekday() >= 5:
-        print(f"[scout] Time gate: Weekend ({now_ist.strftime('%A')}) — skipping scout.")
+    if now_ist.weekday() < 5 and 9 * 60 + 15 <= minutes < 15 * 60 + 30:
+        print(f"[scout] Time gate: IST time is {now_ist.strftime('%H:%M')} - a session may still be "
+              f"running. Scout email blocked until 15:30 IST.")
         return False
 
-    total_minutes = now_ist.hour * 60 + now_ist.minute
-
-    # Before 3:30 PM IST
-    if total_minutes < 15 * 60 + 30:
-        print(f"[scout] Time gate: Current IST time is {now_ist.strftime('%H:%M')}. "
-              f"Scout email blocked until after 15:30 IST.")
-        return False
-
-    print(f"[scout] Time gate passed: {now_ist.strftime('%H:%M')} IST — market closed.")
+    print(f"[scout] Time gate passed: {now_ist.strftime('%a %H:%M')} IST - no session in progress.")
     return True
 
 

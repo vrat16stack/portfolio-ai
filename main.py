@@ -35,7 +35,8 @@ import sys
 import json
 import time
 import html as _html
-from datetime import datetime, date
+import os
+from datetime import datetime, date, timedelta, timezone
 
 from config import USE_GOOGLE_SHEETS
 from price_fetcher import enrich_holdings_with_prices
@@ -64,10 +65,30 @@ else:
     print("[main] Using Excel as data source")
 
 
+# ── WHICH TRADING DAY IS THIS RUN ABOUT? ──────────────────────────────────────
+# GitHub often starts the 3:45 PM job hours late - sometimes after midnight IST. The run is still
+# about the session that just closed, so dates come from IST with a 09:15 cut-off, not the UTC clock.
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _ist_now():
+    return datetime.now(IST)
+
+
+def _trade_date():
+    """Today (IST) once the market could have opened (>= 09:15), otherwise yesterday."""
+    now = _ist_now()
+    d = now.date()
+    if now.hour * 60 + now.minute < 9 * 60 + 15:
+        d -= timedelta(days=1)
+    return d
+
+
 # ── HEALTH TRACKING ───────────────────────────────────────────────────────────
 
 HEALTH = {'issues': [], 'failed_verdicts': []}
-HEALTH_EMAIL_ALWAYS = False     # True = send the health email every run, even when all is well
+HEALTH_EMAIL_ALWAYS = True      # True = a receipt e-mail after every analysis run (set False once you trust it)
 REQUIRED_SELL_COLUMNS = ['Pending Sell', 'Decision Price', 'Target Hit']
 
 
@@ -121,7 +142,8 @@ def _send_health_email(stats, issues, failed_verdicts):
 <body style="font-family:Arial,sans-serif;max-width:680px;margin:auto;background:#f5f5f5;padding:20px;">
   <div style="background:{banner};color:white;padding:20px;border-radius:12px;margin-bottom:16px;">
     <h2 style="margin:0;">Portfolio AI health report</h2>
-    <p style="margin:6px 0 0;opacity:0.9;font-size:13px;">{datetime.now().strftime('%d %B %Y %H:%M')}</p>
+    <p style="margin:6px 0 0;opacity:0.9;font-size:13px;">Run finished {_ist_now().strftime('%d %B %Y %H:%M')} IST |
+      session analysed: {_trade_date().strftime('%a %d %b %Y')} | trigger: {_html.escape(os.environ.get('RUN_CONTEXT', 'manual / local'))}</p>
   </div>
   <div style="background:white;border-radius:10px;padding:18px;margin-bottom:14px;">
     <h3 style="margin:0 0 10px;font-size:15px;">Needs attention</h3>
@@ -168,7 +190,7 @@ def did_market_trade_today():
     skip silently ("market closed") - no report, no scout, no Groq calls, no email.
     """
     import yfinance as yf
-    today = date.today()
+    today = _trade_date()
     last_error = None
 
     for attempt in (1, 2, 3):
@@ -354,7 +376,7 @@ def run_analysis(test_mode=False, morning_job=False):
     # Market status check (Rule 1.1)
     market_status = did_market_trade_today() if not test_mode else True
     if market_status is None:
-        if date.today().weekday() < 5:
+        if _trade_date().weekday() < 5:
             _note_issue("Could not confirm whether the market traded today (Yahoo data unavailable) — "
                         "running the analysis anyway because today is a weekday.")
             market_open_today = True
@@ -375,7 +397,7 @@ def run_analysis(test_mode=False, morning_job=False):
     # Gate: stop here if market was closed
     if not market_open_today and not test_mode:
         print("[main] Market closed today -- skipping all market-dependent tasks.")
-        if date.today().weekday() < 5:
+        if _trade_date().weekday() < 5:
             # a weekday with no market = holiday: say so, so silence never needs guessing
             _send_alert("ℹ️ Portfolio AI: market closed today — analysis skipped",
                         ["NSE had no trading session today (holiday), so no report, scout or Groq calls were run.",
@@ -480,7 +502,7 @@ def run_analysis(test_mode=False, morning_job=False):
                 log_sentiment_history(
                     ticker=stock['ticker'],
                     verdict=sentiment.get('overall_sentiment', 'NEUTRAL'),
-                    run_date=date.today().strftime('%Y-%m-%d')
+                    run_date=_trade_date().strftime('%Y-%m-%d')
                 )
             except Exception as e:
                 print(f"   [warning] Could not log sentiment for {stock['ticker']}: {e}")
@@ -575,7 +597,7 @@ def run_analysis(test_mode=False, morning_job=False):
                                 ticker=c['ticker'],
                                 recommended_price=c['current_price'],
                                 target_price=c.get('ai_target_price'),
-                                recommended_date=date.today().strftime('%Y-%m-%d'),
+                                recommended_date=_trade_date().strftime('%Y-%m-%d'),
                                 sector=c.get('sector')
                             )
                         except TypeError:
@@ -584,7 +606,7 @@ def run_analysis(test_mode=False, morning_job=False):
                                 ticker=c['ticker'],
                                 recommended_price=c['current_price'],
                                 target_price=c.get('ai_target_price'),
-                                recommended_date=date.today().strftime('%Y-%m-%d')
+                                recommended_date=_trade_date().strftime('%Y-%m-%d')
                             )
                     except Exception as e:
                         print(f"   [warning] Could not log recommendation for {c['ticker']}: {e}")
