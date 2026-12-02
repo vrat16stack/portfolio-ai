@@ -131,6 +131,8 @@ jobs:
       # ── Daily analysis (3:45 PM IST) — also sends the monthly summary on the last day ──
       - name: Run daily analysis (3:45 PM IST)
         if: steps.detect.outputs.job == 'analysis'
+        env:
+          RUN_CONTEXT: ${{ github.event_name }} ${{ github.event.schedule }} (run #${{ github.run_number }})
         run: python main.py
 
       # ── Weekly summary (Saturday 8:00 AM IST) ──────────────────────────────
