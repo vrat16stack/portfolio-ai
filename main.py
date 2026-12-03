@@ -270,14 +270,17 @@ def _get_open_price(ticker_yf):
 
 def execute_pending_sells():
     """
-    Runs at 9:20 AM IST via --morning flag.
-    Checks Google Sheets for PENDING_SELL flags set yesterday at 3:45 PM.
-    Fetches today's opening price and records it as the actual sell price.
-    A sale that cannot be executed keeps its PENDING_SELL flag (it retries next morning)
-    and triggers an alert email.
+    Runs at 9:20 AM IST via --morning flag (plus a 9:50 AM retry).
+    Sells every stock flagged PENDING_SELL at TODAY'S real opening price.
+
+    A sale is executed ONLY with a real opening price from today's session:
+      * before 09:16 IST or on a weekend nothing is sold (the market has not opened);
+      * if today's open price cannot be fetched, the stock stays flagged, you get an alert,
+        and the next run (the 9:50 retry / next trading morning) tries again.
+    It never falls back to yesterday's decision price - that recorded fake trades.
     """
     print("\n[main] Morning job: Executing pending sells at open price...")
-    failures, notes = [], []
+    failures = []
 
     try:
         pending = get_pending_sells()
@@ -285,21 +288,27 @@ def execute_pending_sells():
             print("[main] No pending sells to execute.")
             return
 
+        now = _ist_now()
+        if now.weekday() >= 5 or now.hour * 60 + now.minute < 9 * 60 + 16:
+            msg = (f"The morning sell job ran at {now.strftime('%a %H:%M')} IST, before today's market open "
+                   f"(09:15 IST, weekdays). Nothing was sold.")
+            print(f"[main] {msg}")
+            _send_alert("ℹ️ Pending sells NOT executed — market not open yet",
+                        [msg, "Still pending: " + ', '.join(p['ticker'] for p in pending),
+                         "They will be sold at the real open price on the next run after 09:16 IST."],
+                        color='#546E7A')
+            return
+
         for stock in pending:
             ticker = stock['ticker']
             try:
                 open_price = _get_open_price(ticker + ".NS")
                 if not open_price:
-                    open_price = stock.get('pending_sell_price') or None
-                    if open_price:
-                        notes.append(f"{ticker}: no open price available — sold at yesterday's decision "
-                                     f"price Rs.{open_price}.")
-                    else:
-                        failures.append(f"{ticker}: no open price AND no decision price — NOT sold, "
-                                        f"flag kept, will retry next morning.")
-                        continue
+                    failures.append(f"{ticker}: today's open price is not available yet — NOT sold, "
+                                    f"flag kept, will retry on the next run.")
+                    continue
 
-                print(f"[main] {ticker} -- sell price: Rs.{open_price}")
+                print(f"[main] {ticker} -- today's open price: Rs.{open_price}")
 
                 pnl_result = process_sell(
                     stock={
@@ -319,7 +328,7 @@ def execute_pending_sells():
                     print(f"[main] {ticker} sell executed at Rs.{open_price}")
                 else:
                     failures.append(f"{ticker}: process_sell returned nothing (P&L record failed) — "
-                                    f"holding and PENDING flag kept, will retry next morning.")
+                                    f"holding and PENDING flag kept, will retry on the next run.")
 
             except Exception as e:
                 failures.append(f"{ticker}: error while selling — {e}")
@@ -328,9 +337,7 @@ def execute_pending_sells():
         failures.append(f"execute_pending_sells crashed: {e}")
 
     if failures:
-        _send_alert("⚠️ Pending sell NOT executed", failures + notes)
-    elif notes:
-        _send_alert("ℹ️ Pending sell executed at decision price", notes)
+        _send_alert("⚠️ Pending sell NOT executed", failures)
 
 
 def _flag_sell_with_retry(ticker, decision_price, target_hit):
