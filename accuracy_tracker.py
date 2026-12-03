@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 
 PERIODS = {'weekly': (7, 'Weekly'), 'monthly': (30, 'Monthly')}
+HORIZON_CAL_DAYS = 56      # the target model's window: 40 trading days ~ 8 weeks
 NIFTY_SYMBOL = '^NSEI'
 
 _CACHE        = {}
@@ -188,6 +189,8 @@ def compute_accuracy(picks, frames, nifty=None, sectors=None, today=None, period
             continue
         price   = p['rec_price']
         ret     = round((ev['cmp'] / price - 1) * 100, 2)
+        elapsed = (ev['cmp_date'] - p['date']).days
+        pending = (not ev['target_reached']) and p['target'] > 0 and elapsed < HORIZON_CAL_DAYS
         n_ret   = _nifty_return(n_dates, n_closes, p['date'], ev['cmp_date'])
         results.append({
             'ticker':           p['ticker'],
@@ -205,6 +208,7 @@ def compute_accuracy(picks, frames, nifty=None, sectors=None, today=None, period
             'nifty_return_pct': n_ret,
             'excess_pct':       round(ret - n_ret, 2) if n_ret is not None else None,
             'is_repeat':        p['is_repeat'],
+            'pending':          pending,     # not reached yet, but still inside its 8-week window
         })
 
     if not results:
@@ -215,6 +219,8 @@ def compute_accuracy(picks, frames, nifty=None, sectors=None, today=None, period
     with_target = [r for r in uniq if r['target'] > 0]
     hits        = sum(1 for r in with_target if r['target_hit'])
     profitable  = sum(1 for r in uniq if r['return_pct'] > 0)
+    n_pending   = sum(1 for r in with_target if r['pending'])
+    n_missed    = sum(1 for r in with_target if not r['target_hit'] and not r['pending'])
     with_n      = [r for r in uniq if r['excess_pct'] is not None]
     return {
         'period':              period,
@@ -226,6 +232,9 @@ def compute_accuracy(picks, frames, nifty=None, sectors=None, today=None, period
         'target_hits':         hits,
         'target_accuracy_pct': round(hits / len(with_target) * 100, 1) if with_target else None,
         'profitable':          profitable,
+        'n_pending':           n_pending,
+        'n_missed':            n_missed,
+        'matured_accuracy_pct': round(hits / (hits + n_missed) * 100, 1) if (hits + n_missed) else None,
         'cmp_accuracy_pct':    round(profitable / total * 100, 1),
         'accuracy_pct':        round(profitable / total * 100, 1),   # legacy key (dashboard) = CMP based
         'n_target':            hits,                                  # legacy key
@@ -368,7 +377,7 @@ def generate_accuracy_pdf(acc):
         ordered = sorted(acc['results'], key=lambda r: (r['date'], r['ticker']))
         for i, r in enumerate(ordered, 1):
             reached = (f"Yes ({r['target_date']})" if r['target_hit']
-                       else ('No' if r['target'] > 0 else 'n/a'))
+                       else (('Not yet (in window)' if r.get('pending') else 'No (missed)') if r['target'] > 0 else 'n/a'))
             rows.append([str(i), r['date'], r['ticker'] + ('*' if r['is_repeat'] else ''),
                          str(r['sector'])[:22], f"{r['rec_price']:,.2f}",
                          f"{r['target']:,.2f}" if r['target'] > 0 else 'N/A', f"{r['current']:,.2f}",
@@ -487,6 +496,10 @@ def build_accuracy_html(acc, has_pdf):
                                    "margin-bottom:16px;font-size:13px;'>PDF could not be generated this time - check the run log.</div>")
     nodata = (f"<div style='font-size:12px;color:#E65100;margin-bottom:12px;'>{acc['no_data']} pick(s) skipped: no price data.</div>"
               ) if acc.get('no_data') else ''
+    pending_line = (f"{acc['n_pending']} of the {acc['target_total']} targets are still inside their {HORIZON_CAL_DAYS // 7}-week window "
+                    f"(not yet reached, not yet missed). Of the targets whose window has closed: "
+                    f"{acc['target_hits']} reached, {acc['n_missed']} missed "
+                    f"({_pct(acc.get('matured_accuracy_pct'))} reached).")
     return f"""<!DOCTYPE html><html><head><meta charset="UTF-8"></head>
 <body style="font-family:Arial,sans-serif;max-width:820px;margin:auto;background:#f5f5f5;padding:20px;">
   <div style="background:linear-gradient(135deg,#0D47A1,#1565C0);color:white;padding:24px;border-radius:12px;margin-bottom:20px;">
@@ -497,6 +510,7 @@ def build_accuracy_html(acc, has_pdf):
     {big('Accuracy based on target price', _pct(ta), f"{acc['target_hits']} of {acc['target_total']} stocks reached the recommended target", color(ta))}
     {big('Accuracy based on CMP', _pct(ca), f"{acc['profitable']} of {acc['total']} stocks are above the recommended price", color(ca))}
   </div>
+  <div style="font-size:12px;color:#777;margin:0 4px 14px;">{pending_line}</div>
   <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;">
     {small('Stocks recommended', acc['total'])}{small('Avg return (CMP)', _signed(acc['avg_return']))}
     {small('Avg vs Nifty', _signed(acc.get('avg_excess')))}{small('Beat Nifty', beat)}

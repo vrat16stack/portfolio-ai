@@ -354,6 +354,25 @@ def _flag_sell_with_retry(ticker, decision_price, target_hit):
     return False
 
 
+def _log_pick(c):
+    """Log one scout pick with what the target model promised (falls back if sheets_handler is older)."""
+    base = dict(ticker=c['ticker'], recommended_price=c['current_price'],
+                target_price=c.get('ai_target_price'),
+                recommended_date=_trade_date().strftime('%Y-%m-%d'))
+    attempts = [dict(sector=c.get('sector'), model=c.get('target_model') or None,
+                     hit_prob=c.get('hit_prob'), est_days=c.get('est_trading_days')),
+                dict(sector=c.get('sector')), {}]
+    for extra in attempts:
+        try:
+            log_recommendation(**base, **extra)
+            return
+        except TypeError:
+            continue                      # older sheets_handler signature - try the next, simpler call
+        except Exception as e:
+            print(f"   [warning] Could not log recommendation for {c['ticker']}: {e}")
+            return
+
+
 # ── MAIN ANALYSIS ─────────────────────────────────────────────────────────────
 
 def run_analysis(test_mode=False, morning_job=False):
@@ -598,25 +617,7 @@ def run_analysis(test_mode=False, morning_job=False):
                 send_scout_email(candidates)
                 print(f"   -> Scout email sent with {len(candidates)} candidates.")
                 for c in candidates:
-                    try:
-                        try:
-                            log_recommendation(
-                                ticker=c['ticker'],
-                                recommended_price=c['current_price'],
-                                target_price=c.get('ai_target_price'),
-                                recommended_date=_trade_date().strftime('%Y-%m-%d'),
-                                sector=c.get('sector')
-                            )
-                        except TypeError:
-                            # sheets_handler.py not patched yet (old signature has no sector)
-                            log_recommendation(
-                                ticker=c['ticker'],
-                                recommended_price=c['current_price'],
-                                target_price=c.get('ai_target_price'),
-                                recommended_date=_trade_date().strftime('%Y-%m-%d')
-                            )
-                    except Exception as e:
-                        print(f"   [warning] Could not log recommendation for {c['ticker']}: {e}")
+                    _log_pick(c)
             except Exception as e:
                 _note_issue(f"Scout email failed ({e}) — picks NOT logged.")
         else:

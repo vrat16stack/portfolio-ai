@@ -639,24 +639,38 @@ def get_sentiment_history(ticker, days=5):
 
 # ── FLAW 2.4: RECOMMENDATIONS LOG ──────────────────────────────────────────────
 
-def log_recommendation(ticker, recommended_price, target_price, recommended_date, sector=None):
-    """One row per ticker per day; also stores the Sector (col F)."""
+REC_HEADERS = ['Date', 'Ticker', 'Recommended Price', 'Target Price', 'Status',
+               'Sector', 'Model', 'Hit Prob', 'Est Days']
+
+
+def log_recommendation(ticker, recommended_price, target_price, recommended_date,
+                       sector=None, model=None, hit_prob=None, est_days=None):
+    """
+    One row per ticker per day; also stores the Sector (col F) and what the target model promised:
+    Model ('v2'), Hit Prob (% chance it gave the target), Est Days (median TRADING days it expected).
+    target_model.get_calibration() later compares these promises with what actually happened.
+    """
     try:
         ws = get_or_create_worksheet("RecommendationsLog")
         if ws is None:
             return
         rows = ws.get_all_values()
         if not rows or rows[0][0] != 'Date':
-            ws.insert_row(['Date', 'Ticker', 'Recommended Price', 'Target Price', 'Status', 'Sector'], 1)
+            ws.insert_row(REC_HEADERS, 1)
             rows = ws.get_all_values()
-        elif len(rows[0]) < 6 or rows[0][5] != 'Sector':
-            ws.update_cell(1, 6, 'Sector')
+        else:
+            for col, name in enumerate(REC_HEADERS, start=1):      # add any missing header cells (older sheets)
+                if len(rows[0]) < col or rows[0][col - 1] != name:
+                    ws.update_cell(1, col, name)
         d, t = str(recommended_date)[:10], ticker.upper()
         for r in rows[1:]:
             if len(r) >= 2 and str(r[0])[:10] == d and r[1].strip().upper() == t:
                 print(f"[sheets] {t} already logged for {d} - skipping duplicate")
                 return
-        ws.append_row([d, t, recommended_price, target_price if target_price else '', 'OPEN', sector or ''])
+        ws.append_row([d, t, recommended_price, target_price if target_price else '', 'OPEN',
+                       sector or '', model or '',
+                       hit_prob if hit_prob is not None else '',
+                       est_days if est_days is not None else ''])
         print(f"[sheets] Logged recommendation: {t} @ Rs.{recommended_price}")
     except Exception as e:
         print(f"[sheets] Error logging recommendation: {e}")

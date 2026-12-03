@@ -484,6 +484,29 @@ def score_stock(ticker):
         except:
             pass
 
+        # ── v2: data-driven target + timeline (see target_model.py) ───────────────────────
+        # Matches today's setup against this stock's own history and learns from how the scout's
+        # earlier targets actually turned out. The 8% filter above still uses the OLD formula's
+        # number, so WHICH stocks are picked is unchanged; only the target and timeline differ.
+        target_model_used = False
+        hit_prob = n_analogs = est_trading_days = None
+        try:
+            from target_model import predict_target
+            tm_res = predict_target(ticker_yf, current_price)
+            if tm_res:
+                ai_target         = tm_res['target']
+                upside_pct        = tm_res['upside_pct']
+                target_basis      = tm_res['basis']
+                est_days          = tm_res['cal_days']
+                est_label         = tm_res['est_label']
+                holding_horizon   = tm_res['horizon']
+                hit_prob          = tm_res['prob_pct']
+                n_analogs         = tm_res['n_analogs']
+                est_trading_days  = tm_res['days_median']
+                target_model_used = True
+        except Exception as e:
+            print(f"[scout] Target model unavailable for {ticker} ({e}) - using the fixed-% fallback")
+
         earnings_alert = check_earnings_alert(ticker_yf)
 
         market_cap   = info.get('marketCap')
@@ -525,6 +548,10 @@ def score_stock(ticker):
             'est_label':        est_label,
             'holding_horizon':  holding_horizon,
             'earnings_alert':   earnings_alert,
+            'target_model':     'v2' if target_model_used else '',
+            'hit_prob':         hit_prob,
+            'n_analogs':        n_analogs,
+            'est_trading_days': est_trading_days,
         }
 
     except Exception as e:
@@ -739,9 +766,9 @@ def generate_scout_email(candidates, pnl_history=None):
               📊 <strong>Target based on:</strong> {s.get('target_basis', 'technical levels')}
             </div>
             <small style="color:#888;font-size:11px;display:block;margin-top:6px;">
-              Target factors in: technicals (EMA, BB, ADX, RSI, MACD) + fundamentals
-              (revenue/earnings growth, P/E vs sector).
-              Time estimate based on avg daily price movement. Not long-term investing advice.
+              The target is the highest level that similar past setups in THIS stock's own history reached within 8 weeks
+              (probability shown above); the timeline is how long those setups took. It is re-calibrated against how the scout's
+              earlier targets actually turned out. A target is a probability, not a promise. Not investment advice.
             </small>
           </div>
           <div style="background:#E3F2FD;padding:12px;border-radius:6px;border:2px dashed #1976D2;">
