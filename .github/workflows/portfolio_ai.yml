@@ -4,6 +4,11 @@ on:
   schedule:
     # 3:45 PM IST (Mon-Fri) — main daily analysis
     - cron: '15 10 * * 1-5'
+    # Extra attempts at the daily analysis (GitHub may delay or drop a scheduled run). Each one does nothing if
+    # that day's analysis already completed, so extra attempts never send duplicate mails.
+    - cron: '45 11 * * 1-5'   # 5:15 PM IST
+    - cron: '15 13 * * 1-5'   # 6:45 PM IST
+    - cron: '45 15 * * 1-5'   # 9:15 PM IST
     # 9:00 AM IST (Mon-Fri) — approval checker: read YES replies, store PENDING BUY
     - cron: '30 3 * * 1-5'
     # 9:20 AM IST (Mon-Fri) — morning job: execute pending sells + pending buys at open price
@@ -32,6 +37,11 @@ on:
           - weekly
           - monthly
           - backup
+      force:
+        description: 'Run even if the latest session was already analysed'
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   run-analysis:
@@ -110,6 +120,7 @@ jobs:
               '50 3 * * 1-5')  JOB="morning_sells" ;;       # 9:20 AM IST
               '20 4 * * 1-5')  JOB="morning_sells" ;;       # 9:50 AM IST retry
               '15 10 * * 1-5') JOB="analysis" ;;            # 3:45 PM IST
+              '45 11 * * 1-5'|'15 13 * * 1-5'|'45 15 * * 1-5') JOB="analysis" ;;   # extra attempts
               '30 2 * * 6')    JOB="weekly" ;;              # Sat 8:00 AM IST
               '30 1 * * 0')    JOB="backup" ;;              # Sun 7:00 AM IST
               *) echo "Unknown schedule '$SCHEDULE'"; exit 1 ;;
@@ -133,6 +144,7 @@ jobs:
         if: steps.detect.outputs.job == 'analysis'
         env:
           RUN_CONTEXT: ${{ github.event_name }} ${{ github.event.schedule }} (run #${{ github.run_number }})
+          FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
         run: python main.py
 
       # ── Weekly summary (Saturday 8:00 AM IST) ──────────────────────────────
