@@ -688,6 +688,43 @@ def get_recommendations_log():
         return []
 
 
+# ── RUN LOG: one analysis per trading day, however many attempts GitHub makes ──
+
+RUNLOG_HEADERS = ['Session', 'Job', 'Status', 'Finished']
+
+
+def analysis_done(session_date):
+    """True if the daily analysis already completed for this trading day (so retries can skip)."""
+    try:
+        ws = get_or_create_worksheet("RunLog")
+        if ws is None:
+            return False
+        d = str(session_date)[:10]
+        for r in ws.get_all_values()[1:]:
+            if len(r) >= 2 and str(r[0])[:10] == d and r[1].strip().lower() == 'analysis':
+                return True
+        return False
+    except Exception as e:
+        print(f"[sheets] RunLog read failed ({e}) - treating the analysis as not done")
+        return False
+
+
+def mark_analysis_done(session_date, status='done'):
+    try:
+        ws = get_or_create_worksheet("RunLog")
+        if ws is None:
+            return
+        rows = ws.get_all_values()
+        if not rows or rows[0][:4] != RUNLOG_HEADERS:
+            ws.insert_row(RUNLOG_HEADERS, 1)
+        from datetime import timedelta, timezone
+        finished = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime('%Y-%m-%d %H:%M IST')
+        ws.append_row([str(session_date)[:10], 'analysis', status, finished])
+        print(f"[sheets] RunLog: analysis for {str(session_date)[:10]} marked {status}")
+    except Exception as e:
+        print(f"[sheets] RunLog write failed: {e}")
+
+
 # ── FLAW 5.3: WEEKLY BACKUP ─────────────────────────────────────────────────────
 
 def export_backup_to_json():
