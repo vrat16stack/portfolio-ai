@@ -191,107 +191,16 @@ def _check_sell_columns():
 
 # ── RULE 1.1: Market status via yfinance (replaces hardcoded holiday list) ────
 
-BASKET = ['RELIANCE.NS', 'HDFCBANK.NS', 'TCS.NS', 'INFY.NS', 'ICICIBANK.NS']
-MARKET_NOTES = []       # what each data source said on the last market check (shown in the "closed" e-mail)
+# NSE trading holidays still ahead in 2026 (Saturdays and Sundays are handled separately).
+# UPDATE THIS ONCE A YEAR from NSE's holiday circular.
+NSE_HOLIDAYS = {date(2026, 12, 25)}          # Christmas
+HOLIDAY_LIST_YEAR = 2026
 
 
-def _last_candle_date(symbol):
-    """Date of the newest daily candle Yahoo has for `symbol` (None if no data)."""
-    import yfinance as yf
-    try:
-        df = _flatten_columns(yf.download(symbol, period="7d", interval="1d", progress=False))
-        if df is not None and not df.empty:
-            if 'Close' in df.columns:
-                df = df.dropna(subset=['Close'])
-            if not df.empty:
-                return df.index[-1].date()
-    except Exception as e:
-        print(f"[main] Candle fetch failed for {symbol}: {e}")
-    return None
-
-
-def _history_date(symbol):
-    """Same question through a second Yahoo route."""
-    import yfinance as yf
-    try:
-        df = _flatten_columns(yf.Ticker(symbol).history(period="7d", interval="1d"))
-        if df is not None and not df.empty:
-            return df.index[-1].date()
-    except Exception as e:
-        print(f"[main] History fetch failed for {symbol}: {e}")
-    return None
-
-
-def _quote_date(symbol):
-    """IST date of the last trade according to Yahoo's quote service (independent of the chart data)."""
-    import yfinance as yf
-    try:
-        t = yf.Ticker(symbol).info.get('regularMarketTime')
-        if t:
-            return datetime.fromtimestamp(float(t), IST).date()
-    except Exception as e:
-        print(f"[main] Quote fetch failed for {symbol}: {e}")
-    return None
-
-
-def did_market_trade_today():
-    """
-    True  = at least one data source shows trading on the session this run is about
-    False = sources answered, but NONE shows that session (weekend / holiday - or Yahoo still lagging)
-    None  = no data from any source (Yahoo blocked / rate-limited / down)
-
-    A single source is not trusted: Yahoo's Nifty chart can lag for hours after the close, which made
-    a normal trading day look like a holiday. The sources are tried in order and the first that shows
-    the session wins. MARKET_NOTES records what each one said.
-    """
-    today = _trade_date()
-    MARKET_NOTES.clear()
-    seen = []
-
-    def check(label, d):
-        if d:
-            seen.append(label)
-            MARKET_NOTES.append(f"{label}: {d}")
-            print(f"[main] {label}: {d} (session wanted: {today})")
-            return d == today
-        return False
-
-    d = None
-    for attempt in (1, 2, 3):
-        d = _last_candle_date("^NSEI")
-        if d:
-            break
-        print(f"[main] Nifty fetch attempt {attempt}/3 returned nothing")
-        if attempt < 3:
-            time.sleep(5 * attempt)
-    if d is None:
-        d = _history_date("^NSEI")
-    if check("Nifty 50 chart (newest candle)", d):
-        print(f"[main] Market traded ({today})")
-        return True
-
-    # Not confirmed by the Nifty chart. Ask independent sources before concluding "closed".
-    for sym in BASKET:
-        if check(f"{sym} chart (newest candle)", _last_candle_date(sym)):
-            print(f"[main] Market traded ({today}) - confirmed by {sym}")
-            return True
-    for sym in ("^NSEI", "RELIANCE.NS"):
-        if check(f"{sym} quote service (last trade)", _quote_date(sym)):
-            print(f"[main] Market traded ({today}) - confirmed by the {sym} quote")
-            return True
-
-    if not seen:
-        print("[main] Could not determine market status: no data from any source")
-        return None
-    print(f"[main] No source shows a session on {today}: " + "; ".join(MARKET_NOTES))
-    return False
-
-
-def _is_final_attempt():
-    """Late evening or early next morning: later attempts of the day are over, so a 'closed' verdict is final."""
-    now = _ist_now()
-    minutes = now.hour * 60 + now.minute
-    return minutes >= 21 * 60 or minutes < 9 * 60 + 15
+def is_trading_day(d):
+    """Mon-Fri and not an NSE holiday. No Yahoo call: Yahoo's data can lag for hours after the close,
+    which made normal trading days look like holidays and skipped the whole analysis."""
+    return d.weekday() < 5 and d not in NSE_HOLIDAYS
 
 
 # ── MORNING JOB: Execute pending sells at open price (Flaw 3.4 Option A) ─────
@@ -470,19 +379,16 @@ def run_analysis(test_mode=False, morning_job=False):
     print(f"  PORTFOLIO AI -- Starting at {datetime.now().strftime('%d-%m-%Y %H:%M:%S')}")
     print("="*60 + "\n")
 
-    # Market status check (Rule 1.1)
-    market_status = did_market_trade_today() if not test_mode else True
-    if market_status is None:
-        if _trade_date().weekday() < 5:
-            _note_issue("Could not confirm whether the market traded today (Yahoo data unavailable) — "
-                        "running the analysis anyway because today is a weekday.")
-            market_open_today = True
-        else:
-            market_open_today = False
-    else:
-        market_open_today = market_status
+    # Is there a session to analyse?  (weekday and not an NSE holiday - see NSE_HOLIDAYS above)
+    session_date = _trade_date()
+    session      = session_date.strftime('%Y-%m-%d')
+    trading_day  = True if test_mode else is_trading_day(session_date)
 
-    session = _trade_date().strftime('%Y-%m-%d')
+    if not test_mode and session_date.year != HOLIDAY_LIST_YEAR:
+        _note_issue(f"The holiday list in main.py covers {HOLIDAY_LIST_YEAR} only - update NSE_HOLIDAYS for "
+                    f"{session_date.year}. Until then every weekday counts as a trading day.")
+
+    # Retries / delayed duplicates: one analysis per session
     if not test_mode and not FORCE_RUN and analysis_done(session):
         print(f"[main] The analysis for {session} already completed - this retry has nothing to do.")
         return []
@@ -498,29 +404,13 @@ def run_analysis(test_mode=False, morning_job=False):
             print("Sending monthly portfolio summary...")
             send_monthly_summary()
 
-    weekday = _trade_date().weekday() < 5
-
-    # A manual / forced run overrides a "closed" verdict on a weekday (Yahoo may simply be late)
-    if market_status is False and FORCE_RUN and weekday and not test_mode:
-        _note_issue("The market check found no trading session (" + "; ".join(MARKET_NOTES) +
-                    ") but this is a manual run, so the analysis ran anyway. If today was a real holiday, "
-                    "ignore today's report.")
-        market_open_today = True
-
-    # Gate: no trading session found
-    if not market_open_today and not test_mode:
-        if weekday and not _is_final_attempt():
-            # Yahoo can take hours to publish the day's data: say nothing, and let a later attempt re-check
-            print("[main] No trading session found yet - a later attempt today will check again. Nothing sent.")
-            return []
-        print("[main] Market closed today -- skipping all market-dependent tasks.")
+    if not trading_day:
+        print(f"[main] {session} is not a trading day -- skipping all market-dependent tasks.")
         _send_periodic()
-        if weekday:
-            _send_alert("ℹ️ Portfolio AI: market closed today — analysis skipped",
-                        ["No data source showed a trading session on " + session + " (a holiday, or Yahoo has no data).",
-                         "What each source said: " + ("; ".join(MARKET_NOTES) or "no data at all") + ".",
-                         "If the market WAS open, run the 'analysis' job manually from the Actions tab - a manual run "
-                         "ignores this check. Pending sells/buys are untouched."],
+        if session_date.weekday() < 5:           # a weekday holiday (e.g. Christmas): say so, once
+            _send_alert("ℹ️ Portfolio AI: NSE holiday — analysis skipped",
+                        [f"NSE is closed on {session} (holiday list in main.py), so no report, scout or Groq calls were run.",
+                         "Pending sells/buys are untouched and will run on the next trading morning."],
                         color='#546E7A')
         mark_analysis_done(session, 'market closed')
         print("="*60 + "\n")

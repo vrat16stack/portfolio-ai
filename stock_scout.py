@@ -392,97 +392,14 @@ def score_stock(ticker):
             score += 10
             reasons.append(f"Neutral-bullish technicals: {bull_pct}% bull score")
 
-        # ── Target price calculation ───────────────────────────────────────────
-        try:
-            ema50_t  = ema50    or current_price
-            ema200_t = ema200   or current_price
-            bb_up    = bb_upper or current_price * 1.1
-            adx_t    = adx      or 20
-            rsi_t    = rsi      or 50
-
-            momentum   = min(adx_t / 25, 1.5)
-            tech_base  = (ema50_t * 1.15 * momentum + bb_up) / 2
-
-            rsi_factor  = 1.05 if rsi_t < 40 else 0.95 if rsi_t > 70 else 1.0
-            macd_factor = 1.03 if macd_val > macd_sig else 0.98
-            ema_factor  = 1.04 if ema200_t and current_price > ema200_t else 0.97
-
-            fund_factor = 1.0
-            if rev_growth is not None and rev_growth > 0.25:
-                fund_factor += 0.05
-            elif rev_growth is not None and rev_growth > 0.10:
-                fund_factor += 0.02
-            if earn_growth is not None and earn_growth > 0.25:
-                fund_factor += 0.05
-            elif earn_growth is not None and earn_growth > 0.10:
-                fund_factor += 0.02
-            fund_factor = min(fund_factor, 1.12)
-
-            val_factor = 1.0
-            if pe_ratio is not None and pe_ratio > 0 and sector_avg_pe > 0:
-                pe_ratio_vs_sector = pe_ratio / sector_avg_pe
-                if pe_ratio_vs_sector < 0.7:
-                    val_factor = 1.05
-                elif pe_ratio_vs_sector < 1.0:
-                    val_factor = 1.02
-                elif pe_ratio_vs_sector > 1.4:
-                    val_factor = 0.95
-
-            comprehensive_target = (tech_base * rsi_factor * macd_factor
-                                    * ema_factor * fund_factor * val_factor)
-            ai_target  = round(max(comprehensive_target, current_price * 1.08), 2)
-            upside_pct = round(((ai_target - current_price) / current_price) * 100, 1)
-
-            target_factors = []
-            if rsi_factor  > 1: target_factors.append("oversold RSI boost")
-            if rsi_factor  < 1: target_factors.append("overbought RSI reduction")
-            if macd_factor > 1: target_factors.append("bullish MACD")
-            if ema_factor  > 1: target_factors.append("above EMA200")
-            if fund_factor > 1: target_factors.append("strong fundamentals boost")
-            if val_factor  > 1: target_factors.append("undervalued vs sector")
-            if val_factor  < 1: target_factors.append("overvalued vs sector reduction")
-            target_basis = ", ".join(target_factors) if target_factors else "technical levels"
-
-        except Exception as e:
-            print(f"[scout] Target calc error for {ticker}: {e}")
-            ai_target    = round(current_price * 1.15, 2)
-            upside_pct   = 15.0
-            target_basis = "technical levels (fallback)"
-
-        # Hard filter: minimum 8% upside
-        if upside_pct < 8:
-            print(f"[scout] {ticker} skipped — upside only {upside_pct}% (min 8% required)")
-            return None
-
-        # ── Estimated days to target ──────────────────────────────────────────
+        # ── Target + timeline: set by the target model below ───────────────────────────────
+        # Placeholder used ONLY when the model cannot run (e.g. a recently listed stock with too little
+        # price history). The old fixed-% formula, its 8% filter (which never rejected anything, because
+        # that formula floored every target at +8%) and the old time estimate were removed.
+        ai_target       = round(current_price * 1.08, 2)
+        upside_pct      = 8.0
+        target_basis    = "Minimum +8% placeholder: not enough price history for the target model."
         est_days = est_label = holding_horizon = None
-        try:
-            hist_20 = yf.download(ticker_yf, period="30d", interval="1d", progress=False)
-            if not hist_20.empty and len(hist_20) >= 5:
-                closes      = hist_20['Close'].squeeze()
-                daily_moves = abs(closes.pct_change().dropna())
-                avg_daily   = float(daily_moves.mean())
-                if avg_daily > 0:
-                    trading_days  = round((upside_pct / 100) / avg_daily)
-                    calendar_days = round(trading_days * 1.4)
-                    est_days      = calendar_days
-                    if calendar_days <= 7:
-                        est_label       = f"~{calendar_days} days"
-                        holding_horizon = "Very Short Term"
-                    elif calendar_days <= 21:
-                        est_label       = f"~{calendar_days} days (~{round(calendar_days/7)} weeks)"
-                        holding_horizon = "Short Term"
-                    elif calendar_days <= 60:
-                        est_label       = f"~{round(calendar_days/7)} weeks (~{round(calendar_days/30)} month)"
-                        holding_horizon = "Short-Medium Term"
-                    elif calendar_days <= 120:
-                        est_label       = f"~{round(calendar_days/30)} months"
-                        holding_horizon = "Medium Term"
-                    else:
-                        est_label       = f"~{round(calendar_days/30)}+ months"
-                        holding_horizon = "Long Term"
-        except:
-            pass
 
         # ── v2: data-driven target + timeline (see target_model.py) ───────────────────────
         # Matches today's setup against this stock's own history and learns from how the scout's
