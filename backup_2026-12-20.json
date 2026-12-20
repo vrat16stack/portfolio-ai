@@ -1,5 +1,5 @@
 {
-  "exported_on": "2026-12-13",
+  "exported_on": "2026-12-20",
   "sheets": {
     "Holdings": [
       {
@@ -11,11 +11,11 @@
         "Buying Date": "25-06-2023",
         "Qty": 40,
         "Investment amt": 48424,
-        "Current Share Price": 1282.2,
-        "Profit per share": 71.6,
-        "Total Profit": 2864,
-        "Growth": 5.9144226,
-        "Investment Days": 1267,
+        "Current Share Price": 1246,
+        "Profit per share": 35.4,
+        "Total Profit": 1416,
+        "Growth": 2.924169833,
+        "Investment Days": 1274,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "",
@@ -32,11 +32,11 @@
         "Buying Date": "13-11-2024",
         "Qty": 90,
         "Investment amt": 12519,
-        "Current Share Price": 160.44,
-        "Profit per share": 21.34,
-        "Total Profit": 1920.6,
-        "Growth": 15.34148095,
-        "Investment Days": 760,
+        "Current Share Price": 163.04,
+        "Profit per share": 23.94,
+        "Total Profit": 2154.6,
+        "Growth": 17.21063983,
+        "Investment Days": 767,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "",
@@ -53,11 +53,11 @@
         "Buying Date": "04-06-2024",
         "Qty": 10,
         "Investment amt": 1216366.6,
-        "Current Share Price": 128755,
-        "Profit per share": 7118.34,
-        "Total Profit": 71183.4,
-        "Growth": 5.852133724,
-        "Investment Days": 922,
+        "Current Share Price": 131825,
+        "Profit per share": 10188.34,
+        "Total Profit": 101883.4,
+        "Growth": 8.376043867,
+        "Investment Days": 929,
         "Target": "",
         "Cap Category": "",
         "Pending Sell": "",
@@ -82,9 +82,9 @@
         "Total Profit": -116800,
         "Return %": -28.02639472,
         "Investment Days": 654,
-        "Current Share Price": 303.25,
-        "Current return": 1.100183364,
-        "Time (in months)": 8
+        "Current Share Price": 305,
+        "Current return": 1.683613936,
+        "Time (in months)": 9
       },
       {
         "Sr no": 2,
@@ -101,8 +101,8 @@
         "Total Profit": -21288,
         "Return %": -40.10323456,
         "Investment Days": 1074,
-        "Current Share Price": 262.75,
-        "Current return": -17.36122032,
+        "Current Share Price": 257.1,
+        "Current return": -19.13822928,
         "Time (in months)": 8
       },
       {
@@ -120,8 +120,8 @@
         "Total Profit": -21758,
         "Return %": -49.24852875,
         "Investment Days": 797,
-        "Current Share Price": 85.41,
-        "Current return": -23.8158951,
+        "Current Share Price": 88.01,
+        "Current return": -21.49674427,
         "Time (in months)": 8
       },
       {
@@ -139,8 +139,8 @@
         "Total Profit": 16631,
         "Return %": 72.40943922,
         "Investment Days": 1065,
-        "Current Share Price": 4114.5,
-        "Current return": 3.904138993,
+        "Current Share Price": 4324.8,
+        "Current return": 9.214879164,
         "Time (in months)": 8
       },
       {
@@ -158,8 +158,8 @@
         "Total Profit": 190825,
         "Return %": 51.28670295,
         "Investment Days": 955,
-        "Current Share Price": 1126,
-        "Current return": 0.01776514479,
+        "Current Share Price": 1112,
+        "Current return": -1.22579499,
         "Time (in months)": 0
       },
       {
@@ -177,8 +177,8 @@
         "Total Profit": 255.9,
         "Return %": 18.30472103,
         "Investment Days": 1025,
-        "Current Share Price": 160.41,
-        "Current return": -3.011064756,
+        "Current Share Price": 163.04,
+        "Current return": -1.420883971,
         "Time (in months)": 0
       },
       {
@@ -196,8 +196,8 @@
         "Total Profit": -32581,
         "Return %": -13.08836585,
         "Investment Days": 1193,
-        "Current Share Price": 4431.3,
-        "Current return": 2.410446037,
+        "Current Share Price": 4161.2,
+        "Current return": -3.831754102,
         "Time (in months)": 0
       },
       {
@@ -215,8 +215,8 @@
         "Total Profit": -628.5,
         "Return %": -16.15058461,
         "Investment Days": 1028,
-        "Current Share Price": 323.75,
-        "Current return": -0.7814894269,
+        "Current Share Price": 322.95,
+        "Current return": -1.02666258,
         "Time (in months)": 0
       }
     ],
@@ -15785,6 +15785,66 @@
         "Date": "2026-12-11",
         "Ticker": "MRF",
         "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-15",
+        "Ticker": "RELIANCE",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-15",
+        "Ticker": "TATASTEEL",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-15",
+        "Ticker": "MRF",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-16",
+        "Ticker": "RELIANCE",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-16",
+        "Ticker": "TATASTEEL",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-16",
+        "Ticker": "MRF",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-17",
+        "Ticker": "RELIANCE",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-17",
+        "Ticker": "TATASTEEL",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-17",
+        "Ticker": "MRF",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-18",
+        "Ticker": "RELIANCE",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-18",
+        "Ticker": "TATASTEEL",
+        "Verdict": "BEARISH"
+      },
+      {
+        "Date": "2026-12-18",
+        "Ticker": "MRF",
+        "Verdict": "BEARISH"
       }
     ],
     "RecommendationsLog": [
@@ -23982,6 +24042,61 @@
         "Model": "v2",
         "Hit Prob": 63.8,
         "Est Days": 11.5
+      },
+      {
+        "Date": "2026-12-17",
+        "Ticker": "STARHEALTH",
+        "Recommended Price": 617.2,
+        "Target Price": 663.49,
+        "Status": "OPEN",
+        "Sector": "Financial Services",
+        "Model": "v2",
+        "Hit Prob": 61.3,
+        "Est Days": 12
+      },
+      {
+        "Date": "2026-12-17",
+        "Ticker": "IDFCFIRSTB",
+        "Recommended Price": 82.7,
+        "Target Price": 86.84,
+        "Status": "OPEN",
+        "Sector": "Financial Services",
+        "Model": "v2",
+        "Hit Prob": 61.7,
+        "Est Days": 7
+      },
+      {
+        "Date": "2026-12-18",
+        "Ticker": "KALYANKJIL",
+        "Recommended Price": 725.8,
+        "Target Price": 780.23,
+        "Status": "OPEN",
+        "Sector": "Consumer Cyclical",
+        "Model": "v2",
+        "Hit Prob": 61.4,
+        "Est Days": 8.5
+      },
+      {
+        "Date": "2026-12-18",
+        "Ticker": "SYRMA",
+        "Recommended Price": 1708.5,
+        "Target Price": 1964.77,
+        "Status": "OPEN",
+        "Sector": "Technology",
+        "Model": "v2",
+        "Hit Prob": 60.8,
+        "Est Days": 14
+      },
+      {
+        "Date": "2026-12-18",
+        "Ticker": "MARICO",
+        "Recommended Price": 972,
+        "Target Price": 1010.88,
+        "Status": "OPEN",
+        "Sector": "Consumer Defensive",
+        "Model": "v2",
+        "Hit Prob": 64.2,
+        "Est Days": 19.5
       }
     ],
     "PendingBuys": [],
@@ -24021,6 +24136,30 @@
         "Job": "analysis",
         "Status": "market closed",
         "Finished": "2026-12-12 10:02 IST"
+      },
+      {
+        "Session": "2026-12-15",
+        "Job": "analysis",
+        "Status": "done",
+        "Finished": "2026-12-15 13:09 IST"
+      },
+      {
+        "Session": "2026-12-16",
+        "Job": "analysis",
+        "Status": "done",
+        "Finished": "2026-12-16 10:16 IST"
+      },
+      {
+        "Session": "2026-12-17",
+        "Job": "analysis",
+        "Status": "done",
+        "Finished": "2026-12-17 22:03 IST"
+      },
+      {
+        "Session": "2026-12-18",
+        "Job": "analysis",
+        "Status": "done",
+        "Finished": "2026-12-18 21:45 IST"
       }
     ]
   }
