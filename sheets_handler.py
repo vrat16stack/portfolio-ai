@@ -725,6 +725,55 @@ def mark_analysis_done(session_date, status='done'):
         print(f"[sheets] RunLog write failed: {e}")
 
 
+# ── PROCESSED REPLIES: which YES/NO e-mails were already acted on (read/unread no longer matters) ──
+
+REPLY_HEADERS = ['Message-ID', 'Command', 'Result', 'Processed']
+
+
+def get_processed_replies(window_days=4):
+    """
+    Returns (processed_message_ids, recently_handled_commands, is_first_run) or None if the sheet
+    cannot be read (the caller must then NOT act on any reply: it could not rule out a duplicate buy).
+    """
+    try:
+        ws = get_or_create_worksheet("ProcessedReplies")
+        if ws is None:
+            return None
+        rows = ws.get_all_values()
+        is_first = not rows
+        if is_first:
+            ws.insert_row(REPLY_HEADERS, 1)
+            return set(), set(), True
+        from datetime import timedelta
+        cutoff = (date.today() - timedelta(days=window_days)).strftime('%Y-%m-%d')
+        ids, recent = set(), set()
+        for r in rows[1:]:
+            if not r or not r[0]:
+                continue
+            ids.add(r[0].strip())
+            if len(r) >= 4 and r[2].strip().lower() == 'handled' and str(r[3])[:10] >= cutoff:
+                recent.add(r[1].strip().upper())
+        return ids, recent, False
+    except Exception as e:
+        print(f"[sheets] Could not read ProcessedReplies: {e}")
+        return None
+
+
+def mark_reply_processed(message_id, command, result='handled'):
+    """Record that a reply was dealt with ('handled' | 'baseline' | 'duplicate'). True if written."""
+    try:
+        ws = get_or_create_worksheet("ProcessedReplies")
+        if ws is None:
+            return False
+        from datetime import timezone, timedelta
+        stamp = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime('%Y-%m-%d %H:%M IST')
+        ws.append_row([message_id, command, result, stamp])
+        return True
+    except Exception as e:
+        print(f"[sheets] Could not record processed reply: {e}")
+        return False
+
+
 # ── FLAW 5.3: WEEKLY BACKUP ─────────────────────────────────────────────────────
 
 def export_backup_to_json():

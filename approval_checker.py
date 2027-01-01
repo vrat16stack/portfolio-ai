@@ -26,9 +26,15 @@ import re
 import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, date, timedelta
+from email.header import decode_header, make_header
+import html as _htmllib
 import yfinance as yf
 from config import EMAIL_SENDER, EMAIL_PASSWORD, NSE_SUFFIX
+try:
+    from config import EMAIL_RECEIVER
+except ImportError:
+    EMAIL_RECEIVER = ''
 from email_handler import send_report_email
 
 try:
@@ -253,70 +259,155 @@ def _send_news_cancel_email(ticker, stock_name, qty, scout_price,
     print(f"[approval] 🚫 News cancel email sent for {ticker}")
 
 
-# ── Gmail reading (unchanged) ──────────────────────────────────────────────────
+# ── Gmail reading ──────────────────────────────────────────────────────────────
+# Replies are found by SEARCHING recent mail (read or unread, inbox/archived/sent), never by the "unread"
+# flag, and each handled reply is recorded in the ProcessedReplies sheet tab so it is acted on exactly once.
 
-def fetch_approval_replies():
-    approvals_with_qty   = []
-    approvals_need_qty   = []
-    rejections           = []
-    confirmed_overrides  = []
+REPLY_LOOKBACK_DAYS = 4          # covers a Friday-evening reply being read on Monday morning
+_MONTHS  = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+# the FIRST line of the mail must be exactly one of:  YES TICKER QTY CONFIRM | YES TICKER QTY | YES TICKER | NO TICKER
+_CMD_RE  = re.compile(r'^(YES|NO)\s+([A-Z0-9&\-]+)(?:\s+(\d+))?(?:\s+(CONFIRM))?$')
 
+
+def _imap_date(d):
+    return f"{d.day:02d}-{_MONTHS[d.month - 1]}-{d.year}"
+
+
+def _decode(value):
+    try:
+        return str(make_header(decode_header(value or '')))
+    except Exception:
+        return str(value or '')
+
+
+def _body_text(msg):
+    """Plain-text body; falls back to the HTML part (line breaks kept) when there is no plain part."""
+    plain = html_text = ''
+    for part in (msg.walk() if msg.is_multipart() else [msg]):
+        if part.get_content_disposition() == 'attachment':
+            continue
+        ctype = part.get_content_type()
+        if ctype not in ('text/plain', 'text/html'):
+            continue
+        try:
+            payload = part.get_payload(decode=True)
+            if not payload:
+                continue
+            text = payload.decode(part.get_content_charset() or 'utf-8', errors='ignore')
+        except Exception:
+            continue
+        if ctype == 'text/plain' and not plain:
+            plain = text
+        elif ctype == 'text/html' and not html_text:
+            t = re.sub(r'(?i)<br\s*/?>|</(div|p|tr|li|h[1-6])>', '\n', text)
+            html_text = _htmllib.unescape(re.sub(r'<[^>]+>', ' ', t))
+    return plain or html_text
+
+
+def parse_command(body):
+    """
+    Strict: only the first non-empty line counts, and it must be a command and nothing else.
+    "YES WELSPUNLIV 500"  ->  {'action': 'YES', 'ticker': 'WELSPUNLIV', 'qty': 500, 'confirm': False}
+    A normal mail, newsletter or chatty reply ("yes please buy it") is NOT a command.
+    """
+    for line in (body or '').splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        line = re.sub(r'\s+', ' ', line.upper()).rstrip('.,!;')
+        m = _CMD_RE.match(line)
+        if not m:
+            return None
+        action, ticker, qty, confirm = m.groups()
+        if confirm and not qty:
+            return None
+        return {'action': action, 'ticker': ticker, 'qty': int(qty) if qty else None, 'confirm': bool(confirm)}
+    return None
+
+
+def _all_mail_folder(mail):
+    """Gmail's 'All Mail' (inbox + archived + sent), found by its \\All attribute so the language does not matter."""
+    try:
+        _, folders = mail.list()
+        for f in folders or []:
+            line = f.decode(errors='ignore') if isinstance(f, bytes) else str(f)
+            if '\\All' in line:
+                m = re.search(r'"."\s+(.+)$', line)
+                name = (m.group(1) if m else '').strip()
+                if name:
+                    return name if name.startswith('"') else f'"{name}"'
+    except Exception:
+        pass
+    return 'INBOX'
+
+
+def fetch_approval_commands():
+    """
+    Every not-yet-handled YES/NO command from the last REPLY_LOOKBACK_DAYS days, oldest first.
+    Returns a list of {'id', 'key', 'action', 'ticker', 'qty', 'confirm'}.
+    Does not touch any read/unread flag.
+    """
+    import sheets_handler
+    state = sheets_handler.get_processed_replies(REPLY_LOOKBACK_DAYS)
+    if state is None:
+        print("[approval] Cannot read the ProcessedReplies sheet - skipping this check "
+              "(acting without it could buy twice). Will retry next run.")
+        return []
+    processed_ids, recent_commands, first_run = state
+
+    commands, seen_keys = [], set()
+    mail = None
     try:
         mail = imaplib.IMAP4_SSL('imap.gmail.com')
         mail.login(EMAIL_SENDER, EMAIL_PASSWORD)
-        mail.select('inbox')
-        _, messages = mail.search(None, 'UNSEEN')
+        mail.select(_all_mail_folder(mail))
+        since = _imap_date(date.today() - timedelta(days=REPLY_LOOKBACK_DAYS))
+        _, data = mail.search(None, 'SINCE', since)
+        me = (EMAIL_RECEIVER or '').strip().lower()
 
-        for msg_id in messages[0].split():
-            _, msg_data = mail.fetch(msg_id, '(RFC822)')
-            msg = email.message_from_bytes(msg_data[0][1])
+        for num in data[0].split()[-400:]:
+            _, resp = mail.fetch(num, '(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID FROM SUBJECT)] FLAGS)')
+            head = b''.join(p[1] for p in resp if isinstance(p, tuple))
+            blob = b' '.join((p[0] if isinstance(p, tuple) else p) for p in resp if p)
+            if b'\\Draft' in blob:                      # never act on an unsent draft
+                continue
+            hmsg = email.message_from_bytes(head)
+            sender, subject = (hmsg.get('From') or '').lower(), _decode(hmsg.get('Subject')).strip().lower()
+            # only mail that can be your reply: sent by you, or a "Re:" - everything else is never even opened
+            if not ((me and me in sender) or subject.startswith('re:')):
+                continue
+            msg_id = (hmsg.get('Message-ID') or '').strip() or f"{sender}|{subject}|{num.decode()}"
+            if msg_id in processed_ids:
+                continue
 
-            body = ''
-            if msg.is_multipart():
-                for part in msg.walk():
-                    if part.get_content_type() == 'text/plain':
-                        body = part.get_payload(decode=True).decode('utf-8', errors='ignore')
-                        break
-            else:
-                body = msg.get_payload(decode=True).decode('utf-8', errors='ignore')
+            _, full = mail.fetch(num, '(BODY.PEEK[])')
+            raw = next((p[1] for p in full if isinstance(p, tuple)), b'')
+            cmd = parse_command(_body_text(email.message_from_bytes(raw)))
+            if not cmd:
+                continue
+            key = f"{cmd['action']} {cmd['ticker']}" + (f" {cmd['qty']}" if cmd['qty'] else '') + (' CONFIRM' if cmd['confirm'] else '')
 
-            first_line = body.strip().split('\n')[0].strip().upper()
-            print(f"[approval] Reading email: '{first_line}'")
-
-            confirm_match = re.search(r'YES\s+([A-Z&]+)\s+(\d+)\s+CONFIRM', first_line)
-            yes_qty_match = re.search(r'YES\s+([A-Z&]+)\s+(\d+)', first_line)
-            yes_match     = re.search(r'YES\s+([A-Z&]+)', first_line)
-            no_match      = re.search(r'NO\s+([A-Z&]+)', first_line)
-
-            if confirm_match:
-                ticker = confirm_match.group(1).strip()
-                qty    = int(confirm_match.group(2).strip())
-                confirmed_overrides.append((ticker, qty))
-                print(f"[approval] CONFIRMED OVERRIDE: {ticker} x {qty}")
-                mail.store(msg_id, '+FLAGS', '\\Seen')
-            elif yes_qty_match:
-                ticker = yes_qty_match.group(1).strip()
-                qty    = int(yes_qty_match.group(2).strip())
-                approvals_with_qty.append((ticker, qty))
-                print(f"[approval] APPROVED with QTY: {ticker} x {qty}")
-                mail.store(msg_id, '+FLAGS', '\\Seen')
-            elif yes_match:
-                ticker = yes_match.group(1).strip()
-                approvals_need_qty.append(ticker)
-                print(f"[approval] APPROVED (asking qty): {ticker}")
-                mail.store(msg_id, '+FLAGS', '\\Seen')
-            elif no_match:
-                ticker = no_match.group(1).strip()
-                rejections.append(ticker)
-                print(f"[approval] REJECTED: {ticker}")
-                mail.store(msg_id, '+FLAGS', '\\Seen')
-
-        mail.logout()
-
+            if first_run and b'\\Seen' in blob:
+                # first time this tab exists: replies already opened were handled by the old (unread-based)
+                # logic - record them so they are not bought a second time
+                sheets_handler.mark_reply_processed(msg_id, key, 'baseline')
+                continue
+            if key in recent_commands or key in seen_keys:
+                print(f"[approval] Ignoring repeat of '{key}' (already handled in the last {REPLY_LOOKBACK_DAYS} days)")
+                sheets_handler.mark_reply_processed(msg_id, key, 'duplicate')
+                continue
+            seen_keys.add(key)
+            commands.append({'id': msg_id, 'key': key, **cmd})
+            print(f"[approval] Found reply: {key}")
     except Exception as e:
         print(f"[approval] Error checking Gmail: {e}")
-
-    return approvals_with_qty, approvals_need_qty, rejections, confirmed_overrides
+    finally:
+        try:
+            if mail is not None:
+                mail.logout()
+        except Exception:
+            pass
+    return commands
 
 
 def get_stock_details(ticker):
@@ -630,91 +721,119 @@ def send_confirmation_email(ticker, stock_info, qty, next_row=None, target_price
     print(f"[approval] Confirmation email sent for {ticker} (override)")
 
 
+def _handle_confirm(ticker, qty):
+    """YES TICKER QTY CONFIRM: concentration override, add directly. True = handled."""
+    stock_info = get_stock_details(ticker)
+    if not stock_info:
+        print(f"[approval] Could not fetch details for {ticker}. Will retry on the next run.")
+        return False
+    sno = _add_to_holdings_direct(ticker, stock_info, qty)
+    send_confirmation_email(ticker, stock_info, qty, sno)
+    print(f"[approval] ✅ {ticker} added directly (concentration override confirmed).")
+    return True
+
+
+def _handle_buy(ticker, qty):
+    """YES TICKER QTY: news check, concentration check, then queue as PENDING BUY. True = handled."""
+    stock_info = get_stock_details(ticker)
+    if not stock_info:
+        print(f"[approval] Could not fetch details for {ticker}. Will retry on the next run.")
+        return False
+
+    # ── Q2: Smart news analysis BEFORE anything else ───────────────────
+    print(f"[approval] Q2: Running overnight news analysis for {ticker}...")
+    headlines = _fetch_news_headlines(ticker, stock_info['name'])
+    should_cancel, risk_level, reasoning, key_news = _analyse_news_with_groq(
+        ticker, stock_info['name'], headlines
+    )
+
+    if should_cancel:
+        print(f"[approval] 🚫 {ticker} CANCELLED — news risk: {risk_level}")
+        scout_price, _ = _get_scout_price_and_target(ticker)
+        _send_news_cancel_email(
+            ticker, stock_info['name'], qty,
+            scout_price or stock_info['current_price'],
+            risk_level, reasoning, key_news, headlines
+        )
+        return True
+
+    print(f"[approval] ✅ {ticker} news check passed — proceeding")
+
+    # Concentration checks
+    ok, warn_type, warn_msg = check_concentration(ticker, stock_info, qty)
+    if not ok:
+        send_concentration_warning_email(ticker, stock_info, qty, warn_msg)
+        print(f"[approval] ⚠️  {ticker} — concentration warning sent ({warn_type}).")
+        return True
+
+    # Get scout price and target
+    scout_price, original_target = _get_scout_price_and_target(ticker)
+    if not scout_price:
+        scout_price     = stock_info['current_price']
+        original_target = round(scout_price * 1.10, 2)
+        print(f"[approval] {ticker}: No scout record — using live price ₹{scout_price}")
+
+    if not original_target or original_target <= scout_price:
+        original_target = round(scout_price * 1.10, 2)
+
+    # Store as PENDING BUY
+    stored = store_pending_buy(
+        ticker=ticker, stock_name=stock_info['name'], qty=qty,
+        scout_price=scout_price, original_target=original_target,
+        sector=stock_info.get('sector', 'N/A'),
+        cap_category=stock_info.get('cap_category', 'Mid Cap'),
+    )
+    if not stored:
+        print(f"[approval] Could not store the pending buy for {ticker}. Will retry on the next run.")
+        return False
+
+    _send_pending_buy_queued_email(
+        ticker, stock_info, qty, scout_price, original_target,
+        news_ok=(risk_level != 'UNKNOWN')
+    )
+    return True
+
+
+def _handle_need_qty(ticker):
+    """YES TICKER (no quantity): ask how many. True = handled."""
+    stock_info = get_stock_details(ticker)
+    if not stock_info:
+        print(f"[approval] Could not fetch details for {ticker}. Will retry on the next run.")
+        return False
+    send_qty_request_email(ticker, stock_info)
+    return True
+
+
 def process_approvals():
     print("[approval] === Checking Gmail for YES/NO replies ===")
-    approvals_with_qty, approvals_need_qty, rejections, confirmed_overrides = fetch_approval_replies()
-
-    if not approvals_with_qty and not approvals_need_qty and not rejections and not confirmed_overrides:
+    import sheets_handler
+    commands = fetch_approval_commands()
+    if not commands:
         print("[approval] No new replies found.")
         return
 
-    # ── CONFIRM overrides: bypass everything, add directly ─────────────────
-    for ticker, qty in confirmed_overrides:
-        stock_info = get_stock_details(ticker)
-        if not stock_info:
-            print(f"[approval] Could not fetch details for {ticker}. Skipping.")
-            continue
-        sno = _add_to_holdings_direct(ticker, stock_info, qty)
-        send_confirmation_email(ticker, stock_info, qty, sno)
-        print(f"[approval] ✅ {ticker} added directly (concentration override confirmed).")
+    for c in commands:
+        ticker, qty, handled = c['ticker'], c['qty'], False
+        try:
+            if c['action'] == 'NO':
+                print(f"[approval] {ticker} skipped (rejected).")
+                handled = True
+            elif c['confirm']:
+                handled = _handle_confirm(ticker, qty)
+            elif qty:
+                handled = _handle_buy(ticker, qty)
+            else:
+                handled = _handle_need_qty(ticker)
+        except Exception as e:
+            print(f"[approval] Error handling '{c['key']}': {e}")
 
-    # ── Normal approvals ────────────────────────────────────────────────────
-    for ticker, qty in approvals_with_qty:
-        stock_info = get_stock_details(ticker)
-        if not stock_info:
-            print(f"[approval] Could not fetch details for {ticker}. Skipping.")
-            continue
-
-        # ── Q2: Smart news analysis BEFORE anything else ───────────────────
-        print(f"[approval] Q2: Running overnight news analysis for {ticker}...")
-        headlines = _fetch_news_headlines(ticker, stock_info['name'])
-        should_cancel, risk_level, reasoning, key_news = _analyse_news_with_groq(
-            ticker, stock_info['name'], headlines
-        )
-
-        if should_cancel:
-            print(f"[approval] 🚫 {ticker} CANCELLED — news risk: {risk_level}")
-            scout_price, _ = _get_scout_price_and_target(ticker)
-            _send_news_cancel_email(
-                ticker, stock_info['name'], qty,
-                scout_price or stock_info['current_price'],
-                risk_level, reasoning, key_news, headlines
-            )
-            continue
-
-        print(f"[approval] ✅ {ticker} news check passed — proceeding")
-
-        # Concentration checks
-        ok, warn_type, warn_msg = check_concentration(ticker, stock_info, qty)
-        if not ok:
-            send_concentration_warning_email(ticker, stock_info, qty, warn_msg)
-            print(f"[approval] ⚠️  {ticker} — concentration warning sent ({warn_type}).")
-            continue
-
-        # Get scout price and target
-        scout_price, original_target = _get_scout_price_and_target(ticker)
-        if not scout_price:
-            scout_price     = stock_info['current_price']
-            original_target = round(scout_price * 1.10, 2)
-            print(f"[approval] {ticker}: No scout record — using live price ₹{scout_price}")
-
-        if not original_target or original_target <= scout_price:
-            original_target = round(scout_price * 1.10, 2)
-
-        # Store as PENDING BUY
-        stored = store_pending_buy(
-            ticker=ticker, stock_name=stock_info['name'], qty=qty,
-            scout_price=scout_price, original_target=original_target,
-            sector=stock_info.get('sector', 'N/A'),
-            cap_category=stock_info.get('cap_category', 'Mid Cap'),
-        )
-
-        if stored:
-            _send_pending_buy_queued_email(
-                ticker, stock_info, qty, scout_price, original_target,
-                news_ok=(risk_level != 'UNKNOWN')
-            )
-
-    # ── Qty requests ────────────────────────────────────────────────────────
-    for ticker in approvals_need_qty:
-        stock_info = get_stock_details(ticker)
-        if not stock_info:
-            print(f"[approval] Could not fetch details for {ticker}. Skipping.")
-            continue
-        send_qty_request_email(ticker, stock_info)
-
-    for ticker in rejections:
-        print(f"[approval] {ticker} skipped (rejected).")
+        if handled:
+            if not sheets_handler.mark_reply_processed(c['id'], c['key'], 'handled'):
+                print(f"[approval] WARNING: '{c['key']}' was handled but could not be recorded - "
+                      f"check the ProcessedReplies tab, it may be handled again.")
+        else:
+            print(f"[approval] '{c['key']}' not completed - it will be retried on the next run "
+                  f"(for up to {REPLY_LOOKBACK_DAYS} days).")
 
 
 if __name__ == "__main__":
